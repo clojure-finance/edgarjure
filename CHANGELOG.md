@@ -4,6 +4,8 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+## [0.5.6] — 2026-12-22
+
 ### Fixed
 - `e/items` with `:remove-tables? true` lost items whose heading is set as a small layout table (`Item 1.` in one cell, `Business` in the next), which many filings of the 2000s do: the headings were removed along with the data tables. Items were then missing, or ran on to the end of the filing when only the headings after them were lost. Headings are now looked for in the whole document, and tables are left out of the text afterwards. In 452 10-Ks of early 2009 for which 0.5.5 found no Item 1 in this mode, 373 now give one that ends at the next item; most of the rest are securitization trusts without a business section. 10-Q items gain likewise, since `PART I`/`PART II` headings set as tables count again.
 - The title of a heading set as a table was empty and its words began the `:text`; now they are the `:title`. This also applies without `:remove-tables?`.
@@ -391,7 +393,8 @@ Initial release.
 - HTTP layer: SEC User-Agent identity (`e/init!`), 10 requests/second rate limiter, in-memory TTL cache, retry with exponential backoff on 429/5xx.
 - Four unused dependencies (`next.jdbc`, `honeysql`, `sqlite-jdbc`, `datajure`) moved to an optional `:future` alias.
 
-[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.5...HEAD
+[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.6...HEAD
+[0.5.6]: https://github.com/clojure-finance/edgarjure/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/clojure-finance/edgarjure/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/clojure-finance/edgarjure/compare/v0.5.3...v0.5.4
 [0.5.3]: https://github.com/clojure-finance/edgarjure/compare/v0.5.2...v0.5.3
