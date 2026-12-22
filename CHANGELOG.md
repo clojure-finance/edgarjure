@@ -4,6 +4,14 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- `e/items` with `:remove-tables? true` lost items whose heading is set as a small layout table (`Item 1.` in one cell, `Business` in the next), which many filings of the 2000s do: the headings were removed along with the data tables. Items were then missing, or ran on to the end of the filing when only the headings after them were lost. Headings are now looked for in the whole document, and tables are left out of the text afterwards. In 452 10-Ks of early 2009 for which 0.5.5 found no Item 1 in this mode, 373 now give one that ends at the next item; most of the rest are securitization trusts without a business section. 10-Q items gain likewise, since `PART I`/`PART II` headings set as tables count again.
+- The title of a heading set as a table was empty and its words began the `:text`; now they are the `:title`. This also applies without `:remove-tables?`.
+- Combined headings are recognized: `Items 1 and 2. Business and Properties`, common among oil and gas companies, is returned under its first item (`"1"`). In plain-text filings too.
+- `Item 1.A.` and `Item 1(A)` are item 1A. They were read as item 1 and replaced the Business section.
+- A cross-reference index or a table of exhibits (`Item 3. Articles of Incorporation`) after the last section no longer replaces the real headings.
+- Headings in `<h5>`, `<h6>` and `<th>` are found, and an en dash after the item number is not part of the title.
+
 ## [0.5.5] — 2026-10-31
 
 ### Fixed

@@ -395,20 +395,147 @@
      <table><tr><td>Costs</td><td>800</td></tr></table>
    </body></html>")
 
+(defn- items-of
+  "extract-items on an HTML or plain-text body, as [title text] per item id."
+  [body & {:keys [form] :or {form "10-K"} :as opts}]
+  (update-vals (with-redefs [edgar.filing/filing-html (fn [_] body)]
+                 (extract/extract-items {:form form} (dissoc opts :form)))
+               (juxt :title :text)))
+
+(defn- html [& parts] (str "<html><body>" (str/join "\n" parts) "</body></html>"))
+
 (deftest remove-tables-test
-  (let [f #'edgar.extract/remove-tables
-        tree (-> html-with-tables hickory/parse hickory/as-hickory)
-        cleaned (f tree)
-        cleaned-text (str/join " " (filter string? (#'edgar.extract/flatten-nodes cleaned)))]
-    (testing "no :table tags remain in cleaned tree"
-      (is (not (some #(and (map? %) (= :table (:tag %)))
-                     (#'edgar.extract/flatten-nodes cleaned)))))
-    (testing "non-table text is preserved"
-      (is (str/includes? cleaned-text "Some text before"))
-      (is (str/includes? cleaned-text "Some text after")))
-    (testing "table cell content is removed"
-      (is (not (str/includes? cleaned-text "Revenue")))
-      (is (not (str/includes? cleaned-text "Costs"))))))
+  (let [body (str/replace html-with-tables "<p>Some text before.</p>"
+                          "<p>Item 1. Business</p><p>Some text before.</p>")]
+    (testing "tables are part of the text by default"
+      (is (= {"1" ["Business" "Some text before. Revenue 1000 Some text after. Costs 800"]}
+             (items-of body))))
+    (testing "and left out with :remove-tables? true"
+      (is (= {"1" ["Business" "Some text before. Some text after."]}
+             (items-of body :remove-tables? true))))))
+
+;; A heading set as a layout table, as in many filings of the 2000s.
+(defn- heading-table [item title]
+  (str "<TABLE STYLE=\"BORDER-COLLAPSE:COLLAPSE\" BORDER=\"0\" WIDTH=\"100%\">\n<TR>\n"
+       "<TD WIDTH=\"10%\" VALIGN=\"top\" ALIGN=\"left\"><FONT SIZE=\"2\"><B><A NAME=\"toc_2\"></A>"
+       item "</B></FONT></TD>\n"
+       "<TD ALIGN=\"left\" VALIGN=\"top\"><FONT SIZE=\"2\"><U>" title "</U> </FONT></TD></TR></TABLE>"))
+
+(def ^:private toc-table
+  "<TABLE>
+   <TR><TD>ITEM&nbsp;1.</TD><TD>BUSINESS</TD><TD>1</TD></TR>
+   <TR><TD>ITEM&nbsp;1A.</TD><TD>RISK FACTORS</TD><TD>9</TD></TR>
+   <TR><TD>ITEM&nbsp;2.</TD><TD>PROPERTIES</TD><TD>20</TD></TR>
+   <TR><TD>ITEM&nbsp;3.</TD><TD>LEGAL PROCEEDINGS</TD><TD>21</TD></TR></TABLE>")
+
+(deftest headings-set-as-tables-test
+  ;; Regression: :remove-tables? true removed the headings as well, so items
+  ;; were missing, or ran on to the end of the filing when only the headings
+  ;; after them were tables.
+  (let [data-table "<table><tr><td>Net sales</td><td>1,234</td></tr></table>"
+        body (html toc-table
+                   (heading-table "ITEM&nbsp;1." "BUSINESS")
+                   "<p>We make widgets.</p>" data-table
+                   (heading-table "ITEM&nbsp;1A." "RISK FACTORS")
+                   "<p>Widgets may break.</p>"
+                   "<p>Item 2. Properties</p><p>Two plants.</p>")]
+    (testing "found, and what the table says is the heading, not the text"
+      (is (= {"1" ["BUSINESS" "We make widgets."]
+              "1A" ["RISK FACTORS" "Widgets may break."]
+              "2" ["Properties" "Two plants."]}
+             (items-of body :remove-tables? true))))
+    (testing "the same items without :remove-tables?, plus the one only the contents name"
+      (is (= {"1" ["BUSINESS" "We make widgets. Net sales 1,234"]
+              "1A" ["RISK FACTORS" "Widgets may break."]
+              "2" ["Properties" "Two plants."]}
+             (dissoc (items-of body) "3")))))
+  (testing "10-Q: PART headings set as tables still tell the parts apart"
+    (is (= #{"I-1" "I-2" "II-1"}
+           (set (keys (items-of (html (heading-table "PART I." "FINANCIAL INFORMATION")
+                                      (heading-table "Item 1." "Financial Statements") "<p>a</p>"
+                                      (heading-table "Item 2." "Management's Discussion") "<p>b</p>"
+                                      (heading-table "PART II." "OTHER INFORMATION")
+                                      (heading-table "Item 1." "Legal Proceedings") "<p>c</p>")
+                                :form "10-Q" :remove-tables? true))))))
+  (testing "a table that lays out the filing itself is kept, the tables in it are not"
+    (let [long-text (str/join " " (repeat 100 "Widgets are made."))
+          body (html "<table><tr><td>Item 1.</td><td>Business</td></tr>"
+                     "<tr><td>" long-text "<table><tr><td>Net sales</td><td>1,234</td></tr></table></td></tr>"
+                     "<tr><td>Item 1A.</td><td>Risk Factors</td></tr>"
+                     "<tr><td>" long-text "</td></tr>"
+                     "<tr><td>Item 2.</td><td>Properties</td></tr>"
+                     "<tr><td>" long-text "</td></tr></table>")
+          items (items-of body :remove-tables? true)]
+      (is (= #{"1" "1A" "2"} (set (keys items))))
+      (is (str/includes? (second (items "1")) "Widgets are made."))
+      (is (not (str/includes? (second (items "1")) "Net sales"))))))
+
+(deftest cross-reference-index-test
+  (testing "an index at the end of the filing does not replace the real headings"
+    (let [body (html "<p>Item 1. Business</p><p>We make widgets.</p>"
+                     "<p>Item 1A. Risk Factors</p><p>Widgets may break.</p>"
+                     "<p>Item 2. Properties</p><p>Two plants.</p>" toc-table)]
+      (doseq [remove? [true false]]
+        (is (= [["Business" "We make widgets."] ["Risk Factors" "Widgets may break."]]
+               (map (items-of body :remove-tables? remove?) ["1" "1A"]))))))
+  (testing "nor does a table of exhibits by item number of Regulation S-K"
+    (let [body (html "<p>Item 3. Legal Proceedings</p><p>None.</p>"
+                     "<p>Item 15. Exhibits</p><p>See below.</p>"
+                     "<table><tr><td>Item 3.</td><td>Articles of Incorporation</td></tr>"
+                     "<tr><td>3.1</td><td>Restated Certificate</td></tr></table>")]
+      (doseq [remove? [true false]]
+        (is (= ["Legal Proceedings" "None."] ((items-of body :remove-tables? remove?) "3")))))))
+
+(deftest lettered-item-spellings-test
+  ;; Regression: "Item 1.A." and "Item 1(A)." were read as item 1 and replaced it.
+  (doseq [spelling ["Item 1A." "Item 1a." "Item&nbsp;1.A." "ITEM&#160;1(A)." "Item 1A"]]
+    (is (= {"1" ["Business" "We make widgets."] "1A" ["Risk Factors" "Widgets may break."]}
+           (items-of (html "<p>Item 1. Business</p><p>We make widgets.</p>"
+                           "<p>" spelling " Risk Factors</p><p>Widgets may break.</p>")))
+        spelling))
+  (testing "a paragraph (a) after the number is not a letter"
+    (is (= {"1" ["(a) General Development of Business" "We make widgets."]}
+           (items-of (html "<p>Item 1. (a) General Development of Business</p><p>We make widgets.</p>"))))))
+
+(deftest combined-heading-test
+  (testing "returned under the first item"
+    (doseq [heading ["Items 1 and 2. Business and Properties"
+                     "Items 1. and 2. Business and Properties"
+                     "Items&nbsp;1. and\n      2. Business and Properties"
+                     "ITEMS 1 &amp; 2. Business and Properties"
+                     "Item&nbsp;1 and Item&nbsp;2. Business and Properties"
+                     "Items 1, 1A and 2 – Business and Properties"]]
+      (is (= {"1" ["Business and Properties" "We drill."] "3" ["Legal Proceedings" "None."]}
+             (items-of (html "<p>" heading "</p><p>We drill.</p>"
+                             "<p>Item 3. Legal Proceedings</p><p>None.</p>")))
+          heading)))
+  (testing "split between the cells of a table"
+    (doseq [remove? [true false]]
+      (is (= {"1" ["BUSINESS AND PROPERTIES" "We drill."]}
+             (items-of (html (heading-table "ITEMS&nbsp;1.&nbsp;&nbsp;AND"
+                                            "2.&nbsp;&nbsp;</U><U>BUSINESS AND PROPERTIES")
+                             "<p>We drill.</p>")
+                       :remove-tables? remove?)))))
+  (testing "in plain text"
+    (is (= {"1" ["Business and Properties" "We drill."] "3" ["LEGAL PROCEEDINGS" "None."]}
+           (items-of (str "ITEMS 1 AND 2. Business and Properties\nWe drill.\n"
+                          "ITEM 3. LEGAL PROCEEDINGS\nNone.\n"))))
+    (testing "but not across lines"
+      (is (= {"1" ["BUSINESS" "2 plants."]} (items-of "ITEM 1. BUSINESS\n2 plants.\n")))
+      (is (= {} (items-of "ITEMS 1 AND\n2 plants.\n")))))
+  (testing "a list of items and paragraphs is not a heading"
+    (is (= {"14" ["EXHIBITS" "Items 5, 6, 8, 14(a) (1) and (2), and 14(c)\nExhibit list."]}
+           (items-of (str "ITEM 14. EXHIBITS\nItems 5, 6, 8, 14(a) (1) and (2), and 14(c)\n"
+                          "Exhibit list.\n")))))
+  (testing "prose that starts with \"Items 7 and 8 of\" is not a heading"
+    (is (nil? (re-find extract/item-pattern "Items 7 and 8 of this report describe")))
+    (is (= {"1" ["BUSINESS" "See also\nItems 7 and 8 of this report."]}
+           (items-of "ITEM 1. BUSINESS\nSee also\nItems 7 and 8 of this report.\n")))))
+
+(deftest heading-tags-and-dashes-test
+  (is (= {"1" ["BUSINESS." "Founded in 1883."] "2" ["Properties" "Stores."]}
+         (items-of (html "<h6><b><font>ITEM 1.</font></b><font>&#160;&#160;&#160; </font>BUSINESS.</h6>"
+                         "<p>Founded in 1883.</p><p>Item 2 – Properties</p><p>Stores.</p>")))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; extract-items with remove-tables? option (mock filing)

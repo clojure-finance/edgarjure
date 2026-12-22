@@ -256,7 +256,8 @@ Every map these functions return works directly with `e/html`, `e/text`, `e/item
 ;=> {:title "Management's Discussion..." :text "...20k chars..." :method :html-heading-boundaries}
 
 ;; Extract multiple sections at once
-;; Item 7 = MD&A, Item 1A = Risk Factors; :remove-tables? strips numeric tables from the text
+;; Item 7 = MD&A, Item 1A = Risk Factors; :remove-tables? leaves tables out of the text
+;; (a combined heading such as "Items 1 and 2. Business and Properties" is returned as "1")
 (e/items f :only #{"7" "1A"} :remove-tables? true)
 ;=> {"7"  {:title "Management's Discussion..." :text "..." :method ...}
 ;    "1A" {:title "Risk Factors" :text "..." :method ...}}
@@ -628,7 +629,7 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (305 tests, 1671 assertions, no network)
+# Run offline unit tests (310 tests, 1699 assertions, no network)
 clj -M:test
 
 # Run live integration tests (36 tests, 186 assertions; manual only, requires network)

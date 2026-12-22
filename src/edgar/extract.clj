@@ -2,7 +2,6 @@
   (:require [edgar.filing :as filing]
             [edgar.tables :as tables]
             [clojure.string :as str]
-            [clojure.walk :as walk]
             [hickory.core :as hickory]
             [babashka.fs :as fs]))
 
@@ -139,14 +138,42 @@
 ;;; Item pattern
 ;;; ---------------------------------------------------------------------------
 
+(defn- item-id-regex
+  "Source of the regex of an item id: \"1\", \"9A\", \"5.07\", \"II-1A\", and the
+   spellings \"1(A)\" and \"1.A.\" of a lettered item. A plain letter suffix
+   is only taken when it is not followed by a lower-case letter. part-regex
+   matches the part and what separates it from the number (\"II-\")."
+  [part-regex]
+  (str "(?:" part-regex ")?\\d{1,2}"
+       "(?:[A-Z](?!(?-i:[a-z]))|(?<=[1789])(?:\\((?-i:[A-C])\\)|\\.(?-i:[A-C])(?=\\.)))?"
+       "(?:\\.\\d{2})?"))
+
+(defn- more-ids-regex
+  "Source of the regex of the further ids of a combined heading, the
+   \" and 2\" of \"Items 1 and 2. Business and Properties\", with space as the
+   character class of white space. What follows must not look like prose
+   (\"Items 7 and 8 of this report\") or a list of paragraphs (\"Items 8,
+   14(a) and (c)\")."
+  [space]
+  (str "(?:" space "*[.,]?" space "*(?:(?:and|&|,)" space "*)+(?:items?" space "+)?"
+       "\\d{1,2}(?!\\d)(?:[A-C](?!(?-i:[a-z])))?(?:\\.\\d{2})?)++"
+       "(?!" space "*+[.:\\-–—]?+" space "*+(?:(?-i:[a-z])|\\())"))
+
 (def item-pattern
   "Matches an item heading at the start of a text. Group 1 is the item id
-   (\"1\", \"1C\", \"9A\", \"5.07\", \"II-1A\"), group 2 the title. A letter
-   suffix is only taken when it is not followed by a lower-case letter, so
-   \"Item 1Business\" (adjacent spans) reads as item 1, not 1B. An all-caps
-   title glued to the number (\"ITEM 1BUSINESS\") still yields a letter
-   here; resolve-letter-suffix sorts that out."
-  #"(?i)^\s*item\s+((?:[IVX]+\s*[-\s]\s*)?\d{1,2}(?:[A-Z](?!(?-i:[a-z])))?(?:\.\d{2})?)\s*[.:\-—]?\s*(.{0,160})")
+   (\"1\", \"1C\", \"9A\", \"5.07\", \"II-1A\"; also as written in \"1(A)\" and
+   \"1.A.\"), group 2 the title. A letter suffix is only taken when it is not
+   followed by a lower-case letter, so \"Item 1Business\" (adjacent spans)
+   reads as item 1, not 1B. An all-caps title glued to the number
+   (\"ITEM 1BUSINESS\") still yields a letter here; resolve-letter-suffix
+   sorts that out. A combined heading (\"Items 1 and 2. Business and
+   Properties\") has the id of its first item."
+  (let [id (item-id-regex "[IVX]+\\s*[-\\s]\\s*")
+        ;; or an \"and\" at the end, when the rest is in the next table cell
+        more (str "(?:" (more-ids-regex "\\s") "|\\s*[.,]?\\s*(?:and|&)\\s*$)")]
+    (re-pattern (str "(?i)^\\s*item(?:\\s+|s\\s+(?=" id more "))"
+                     "(" id ")(?:" more ")?"
+                     "\\s*[.:\\-–—]?\\s*(.{0,160})"))))
 
 (def ^:private lettered-items
   "Item numbers that exist with a letter suffix (10-K, 10-KSB; the 10-Q's
@@ -214,22 +241,6 @@
     (persistent! result)))
 
 ;;; ---------------------------------------------------------------------------
-;;; Table removal (for NLP mode)
-;;; ---------------------------------------------------------------------------
-
-(defn- remove-tables
-  "Remove all <table> elements from a hickory tree."
-  [tree]
-  (walk/postwalk
-   (fn [node]
-     (if (and (map? node) (= :table (:tag node)))
-       nil
-       (if (map? node)
-         (update node :content (fn [c] (when c (remove nil? c))))
-         node)))
-   tree))
-
-;;; ---------------------------------------------------------------------------
 ;;; HTML heading boundary detection
 ;;;
 ;;; Strategy:
@@ -237,12 +248,17 @@
 ;;; 2. Walk each node; when its text matches item-pattern, record the
 ;;;    node index as a boundary
 ;;; 3. Deduplicate: keep only the *last* match per item-id (avoids
-;;;    table-of-contents entries which come before the real heading)
+;;;    table-of-contents entries which come before the real heading), and
+;;;    prefer matches outside tables that list several items
 ;;; 4. Slice the flat-nodes vector between consecutive boundary indices
 ;;;    and extract text from each slice
+;;;
+;;; Many filings set a heading as a small layout table, "Item 1." in one
+;;; cell and "Business" in the next. Headings are therefore always looked for
+;;; in the whole document; :remove-tables? only drops text afterwards.
 ;;; ---------------------------------------------------------------------------
 
-(def ^:private heading-tags #{:h1 :h2 :h3 :h4 :p :div :span :td})
+(def ^:private heading-tags #{:h1 :h2 :h3 :h4 :h5 :h6 :p :div :span :td :th})
 
 (defn- subtree-node-count
   "Number of nodes (elements and strings) a node contributes to the
@@ -255,9 +271,14 @@
 (defn- normalize-item-id
   "Canonical form of an item id, used both for ids captured from headings
    and for user-supplied ids: trimmed, separators before a digit collapsed
-   to a dash, upper-cased (\"i 1\" -> \"I-1\", \"1a\" -> \"1A\")."
+   to a dash, a letter without its parentheses or period, upper-cased
+   (\"i 1\" -> \"I-1\", \"1a\" -> \"1A\", \"1(A)\" and \"1.A\" -> \"1A\")."
   [s]
-  (-> s str/trim (str/replace #"\s*[-\s]\s*(?=\d)" "-") str/upper-case))
+  (-> s
+      str/trim
+      (str/replace #"\s*[-\s]\s*(?=\d)" "-")
+      (str/replace #"(?<=\d)[.(]([A-Za-z])\)?$" "$1")
+      str/upper-case))
 
 (defn- heading-id+title
   "[id title] of the item heading matched by m (a Matcher of item-pattern
@@ -277,10 +298,77 @@
     (str part "-" item-id)
     item-id))
 
+(defn- table-spans
+  "The <table> elements of the flat node sequence in document order, as
+   {:start :end} index ranges (:end exclusive). Tables nest."
+  [flat-nodes]
+  (into []
+        (keep-indexed (fn [i node]
+                        (when (and (map? node) (= :table (:tag node)))
+                          {:start i :end (+ i (subtree-node-count node))})))
+        flat-nodes))
+
+(defn- heading-cells
+  "The texts of the non-blank cells of a table that is nothing but an item
+   heading: \"Item 1. Business\" in one cell, or the number in one and the
+   title in another. nil for any other table."
+  [table-node]
+  (let [cells (->> (flatten-nodes table-node)
+                   (filter #(#{:td :th} (:tag %)))
+                   (map #(str/trim (str/replace (node-text %) #"\s+" " ")))
+                   (remove str/blank?))]
+    (when (and (<= 1 (bounded-count 3 cells) 2)
+               (re-find item-pattern (first cells))
+               (every? #(< (count %) 200) cells))
+      cells)))
+
+(defn- mark-tables
+  "Adds to each candidate heading :table, the index of the innermost table
+   around it (nil outside tables), and :rank, how much it looks like the
+   heading of a section:
+     2 - outside tables, or a table that is nothing but this heading
+     1 - in another table: one that lays out the filing itself, or an
+         exhibit list
+     0 - in a list of items, such as a table of contents or a
+         cross-reference index: at least three different items and little
+         text for each."
+  [candidates flat-nodes]
+  (let [spans (table-spans flat-nodes)
+        innermost (fn [{:keys [node-index]}]
+                    (:start (last (filter (fn [{:keys [start end]}] (< start node-index end))
+                                          spans))))
+        marked (mapv #(assoc % :table (innermost %)) candidates)
+        rank (fn [table in-table]
+               (let [node (nth flat-nodes table)
+                     n (count (distinct (map :item-id in-table)))]
+                 (cond
+                   (and (>= n 3) (< (count (node-text node)) (* n 400))) 0
+                   (heading-cells node) 2
+                   :else 1)))
+        ranks (into {nil 2}
+                    (map (fn [[table in-table]] [table (rank table in-table)]))
+                    (dissoc (group-by :table marked) nil))]
+    (mapv #(assoc % :rank (ranks (:table %))) marked)))
+
+(defn- table-heading
+  "Completes a heading that is a table of its own with the title in a second
+   cell: the title is read from both cells together and the body starts after
+   the table. Other candidates are returned unchanged."
+  [{:keys [title table rank] :as candidate} flat-nodes]
+  (let [node (when (and table (= 2 rank) (str/blank? title)) (nth flat-nodes table))
+        cells (some-> node heading-cells)]
+    (if (= 2 (count cells))
+      (assoc candidate
+             :title (clean-title (nth (re-find item-pattern (str/join " " cells)) 2))
+             :body-start (+ table (subtree-node-count node)))
+      candidate)))
+
 (defn- find-item-boundaries
   "Returns a seq of {:item-id :title :node-index :body-start} sorted by
    :node-index. Deduplicates by taking the *last* match per item-id to skip
-   TOC entries.
+   TOC entries. A match in a larger table (an exhibit list) only counts when
+   the item has no other, and one in a list of items (a table of contents, a
+   cross-reference index at the end) comes last (see mark-tables).
 
    :body-start is where the section body begins in the flat node sequence.
    For a genuine heading node (short text) the heading's own subtree is
@@ -320,10 +408,26 @@
            {:part nil :out []}
            (map-indexed vector flat-nodes)))]
      ;; keep last occurrence of each item-id (body heading, not TOC)
-     (->> candidates
+     (->> (mark-tables candidates flat-nodes)
+          (sort-by (juxt :rank :node-index))
           (reduce (fn [acc x] (assoc acc (:item-id x) x)) {})
           vals
-          (sort-by :node-index)))))
+          (sort-by :node-index)
+          (map #(table-heading % flat-nodes))))))
+
+(defn- blank-tables
+  "The flat node sequence with every string inside a table replaced by nil,
+   except in tables around one of the boundaries: a heading set as a table,
+   or a table that lays out the filing itself. Tables nested in those are
+   judged on their own. Positions do not change."
+  [flat-nodes boundaries]
+  (let [heading? (fn [{:keys [start end]}]
+                   (some #(< start (:node-index %) end) boundaries))]
+    (reduce (fn [nodes {:keys [start end]}]
+              (reduce (fn [nodes i] (cond-> nodes (string? (nth nodes i)) (assoc i nil)))
+                      nodes (range start end)))
+            flat-nodes
+            (remove heading? (table-spans flat-nodes)))))
 
 (defn- text-from-node-slice
   "Extract plain text from a sub-sequence of flat nodes, deduplicating
@@ -341,11 +445,16 @@
    Uses ALL boundaries for end-position calculation so that requesting only
    a subset of items does not cause a requested item's text to bleed into
    the next requested item (skipping unrequested boundaries in between).
-   opts are passed to find-item-boundaries (:parts? for 10-Q)."
+   opts are passed to find-item-boundaries (:parts? for 10-Q); with
+   :remove-tables? true, text in tables is left out, and so are items that
+   only a table of contents names."
   ([tree target-ids] (extract-items-html tree target-ids {}))
   ([tree target-ids opts]
    (let [flat (flatten-nodes tree)
-         all-boundaries (vec (find-item-boundaries flat opts))
+         found (find-item-boundaries flat opts)
+         remove-tables? (:remove-tables? opts)
+         all-boundaries (vec (if remove-tables? (remove (comp zero? :rank) found) found))
+         flat (if remove-tables? (blank-tables flat all-boundaries) flat)
          all-count (count all-boundaries)]
      (into {}
            (keep-indexed
@@ -368,11 +477,15 @@
 ;;; ---------------------------------------------------------------------------
 
 (def ^:private text-item-pattern
-  "Plain-text item heading: a whole line \"ITEM <id>[.:-] <title>\".
-   The id is matched atomically and the title must not start with a
-   lower-case letter, so wrapped prose lines such as
+  "Plain-text item heading: a whole line \"ITEM <id>[.:-] <title>\", or
+   \"ITEMS 1 AND 2. <title>\". The id is matched atomically and the title must
+   not start with a lower-case letter, so wrapped prose lines such as
    \"Item 7 of this Form 10-K under the heading ...\" are not headings."
-  #"(?im)^[ \t]*ITEM[ \t]+((?>(?:[IVX]+[ \t]*-[ \t]*)?\d{1,2}(?:[A-Z](?!(?-i:[a-z])))?(?:\.\d{2})?))[ \t]*+[.:\-—]?+[ \t]*+(?!(?-i:[a-z]))([^\r\n]{0,200})$")
+  (let [id (item-id-regex "[IVX]+[ \\t]*-[ \\t]*")
+        more (more-ids-regex "[ \\t]")]
+    (re-pattern (str "(?im)^[ \\t]*ITEM(?:[ \\t]+|S[ \\t]+(?=" id more "))"
+                     "((?>" id "))(?:" more ")?+"
+                     "[ \\t]*+[.:\\-–—]?+[ \\t]*+(?!(?-i:[a-z]))([^\\r\\n]{0,200})$"))))
 
 (def ^:private text-part-pattern
   "Plain-text PART heading at the start of a line."
@@ -444,8 +557,12 @@
    filing  : filing metadata map (from edgar.filings/get-filings)
    Options:
      :items          - set of item ids to extract e.g. #{\"7\" \"1A\"} (default: all)
-     :remove-tables? - strip every <table> element before text extraction
-                       (default: false)
+     :remove-tables? - leave out the text of <table> elements, except item
+                       headings set as a table (default: false; no effect
+                       on plain-text filings)
+
+   A combined heading such as \"Items 1 and 2. Business and Properties\" is
+   returned under its first item (\"1\"); there is no \"2\" then.
 
    Form types without an item list of their own use their base form's:
    10-K405, 10-KT and 10-KT405 the 10-K items, 10-KSB40 the 10-KSB items,
@@ -472,9 +589,8 @@
     (cond
       ;; modern HTML path
       (tables/html-content? html)
-      (let [tree (-> html hickory/parse hickory/as-hickory)
-            clean-tree (if remove-tables? (remove-tables tree) tree)]
-        (extract-items-html clean-tree target-ids opts))
+      (let [tree (-> html hickory/parse hickory/as-hickory)]
+        (extract-items-html tree target-ids (assoc opts :remove-tables? remove-tables?)))
 
       ;; plain-text path — either filing-html returned raw text, or no html at all
       :else
@@ -503,8 +619,8 @@
      {:accession-number \"...\" :status :error :message \"...\"}
    Options:
      :items          - set of item ids to extract (default: all)
-     :remove-tables? - strip every <table> element before text extraction
-                       (default: false)
+     :remove-tables? - leave out the text of <table> elements, except item
+                       headings set as a table (default: false)
      :skip-existing? - skip if output file already exists (default: true)"
   [filing-seq output-dir & {:keys [items remove-tables? skip-existing?]
                             :or {remove-tables? false skip-existing? true}}]
