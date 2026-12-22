@@ -145,7 +145,7 @@
   (testing "a weekend has no daily index → empty"
     (is (empty? (e/daily-filings "2026-03-08"))))
   (testing "a refused client gets an exception, not an empty day"
-    (binding [core/*identity* "Java-http-client/21"]
+    (binding [core/*identity* "python-requests/2.31"]
       (is (thrown? clojure.lang.ExceptionInfo (doall (e/daily-filings "2026-03-11"))))))
   (testing "daily results load with e/html"
     (is (pos? (count (e/html (first (e/daily-filings "2026-03-10" :form "8-K"))))))))
