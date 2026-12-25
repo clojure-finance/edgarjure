@@ -596,6 +596,38 @@
                          "<p><span>•</span> <span>Item 2. Properties</span></p><p>None.</p>"
                          "<table><tr><td>A</td><td><span>Item 3. Legal Proceedings</span></td></tr></table><p>None.</p>"))))))
 
+(deftest mentions-within-a-sentence-plain-text-test
+  (testing "an item that begins a line within a sentence is no heading"
+    (doseq [before ["For further information, see" "The Notes are included in" "This is discussed in Part II,"
+                    "as said in Part II" "The schedule listed in the Index at" "It has other plants (see \""
+                    "see Item 6 (Selected Financial Data), and" "<B>as described under</B>"]
+            eol ["\n" "\r\n"]]
+      (is (= {"1" ["BUSINESS" (str "Widgets.\n" before eol "Item 8 (Financial Statements), and more.")]
+              "2" ["PROPERTIES" "One plant."]}
+             (items-of (str "ITEM 1. BUSINESS\n\nWidgets.\n" before eol "Item 8 (Financial Statements), and more.\n\n"
+                            "ITEM 2. PROPERTIES\n\nOne plant.\n")))
+          before)))
+  (testing "several lines that begin with a mention"
+    (is (= {"10" ["DIRECTORS" "Omitted are Item 10,\nItem 11 \"Executive Compensation,\"\nItem 12 \"Security Ownership,\" and\nItem 13 \"Certain Relationships\"."]}
+           (items-of "ITEM 10. DIRECTORS\n\nOmitted are Item 10,\nItem 11 \"Executive Compensation,\"\nItem 12 \"Security Ownership,\" and\nItem 13 \"Certain Relationships\".\n"))))
+  (testing "a mention after the section does not replace it"
+    (is (= ["OTHER MATTERS" "Shares are listed."]
+           ((items-of (str "ITEM 5. OTHER MATTERS\n\nShares are listed.\n\nITEM 14. EXHIBITS\n\n"
+                           "A Form 8-K reported information under\nItem 5. \"Other Events\".\n")) "5"))))
+  (testing "headings that stay"
+    (is (= #{"1" "2" "5" "6" "10" "14"}
+           (ids-of (str "PART I\nITEM 1. BUSINESS\nWidgets are sold.\nITEM 2. PROPERTIES\nPlants in Ohio and\n\n"
+                        "<PAGE> PART II\nITEM 5. MARKET FOR THE REGISTRANT'S COMMON EQUITY AND\nITEM 6. SELECTED FINANCIAL DATA\nNone.\n"
+                        "  - PART III -\nITEM 10. DIRECTORS\nHe said \"no.\"\nITEM 14. EXHIBITS\nNone.\n"))))
+    (is (= #{"1" "2" "3"}
+           (ids-of "Item 1. Business\n and\nItem 2. Properties\n\nWidgets.\n\nItem 3. Legal Proceedings\n\nNone.\n"))))
+  (testing "a part named within a sentence does not begin that part"
+    (doseq [mention ["as said in\nPart II, Item 1A." "The rest is in the report.\nPart II of this report has more."]]
+      (is (= #{"I-1" "I-2" "II-1"}
+             (ids-of (str "PART I - FINANCIAL INFORMATION\n\nItem 1. Financial Statements\n\n" mention "\n\n"
+                          "Item 2. Management's Discussion\n\nGood.\n\nPART II - OTHER INFORMATION\n\nItem 1. Legal Proceedings\n\nNone.\n")
+                     :form "10-Q"))))))
+
 (deftest item-numbers-test
   (testing "a longer number is no item"
     (is (= {"11" ["Executive Compensation" "Omitted.\n\nItem 1119 of Regulation AB, Affiliations\n\nNone.\n\nItem 405 of Regulation S-K\n\nNone."]}

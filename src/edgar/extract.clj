@@ -872,26 +872,59 @@
                      "[ \\t]*+[.:\\-–—]?+[ \\t]*+(?!(?-i:[a-z]))([^\\r\\n]{0,200})$"))))
 
 (def ^:private text-part-pattern
-  "Plain-text PART heading at the start of a line."
-  #"(?im)^[ \t]*PART[ \t]+(I{1,3}|IV)\b")
+  "Plain-text PART heading at the start of a line, not \"Part II of this
+   report\"."
+  #"(?im)^[ \t]*PART[ \t]+(I{1,3}|IV)\b(?![ \t]+(?-i:[a-z]))")
+
+(def ^:private open-line-end
+  "The end of a line in the middle of a sentence: a word that ends none, a
+   comma, a semicolon, an opening bracket or quotation mark, \"in Part II\"."
+  (re-pattern (str "(?i)(?:[,;(\\[]"
+                   "|\\b(?:and|or|see|in|to|of|the|under|with|also|by|from|for|at|this|per)"
+                   "|\\b(?:and|or|see|in|to|of|under|with|by|from)\\s+part\\s+[IVX]+"
+                   "|(?<![\\w.!?)\"“”'’`])[\"“'‘`]+)$")))
+
+(defn- sentence-goes-on?
+  "True when the line right above the one that begins at pos stops in the
+   middle of a sentence, so that \"Item 6\" or \"Part II\" at pos is a mention:
+   \"see\\nItem 6 (Selected Financial Data)\". A blank line, a PART heading and
+   the \"and\" between two headings may stand above a heading."
+  [^String text ^long pos]
+  (and (pos? pos)
+       (let [end (dec pos)
+             line (-> (subs text (inc (.lastIndexOf text "\n" (dec end))) end)
+                      (str/replace #"<[^>]*>" " ")
+                      str/trim)]
+         (and (not (re-matches #"(?i)\W*(?:part\s+[IVX]+\W*|and|or|&)" line))
+              (boolean (re-find open-line-end line))))))
 
 (defn- heading-matches
-  "All item headings of a plain text as {:id :title :start :end}."
+  "All item headings of a plain text as {:id :title :start :end}, without
+   mentions within a sentence (see sentence-goes-on?). A heading right below
+   another one stays, even if the title above is cut off (\"Item 7. ...
+   Financial Condition and\")."
   [^String text items-map]
   (let [^java.util.regex.Matcher m (re-matcher text-item-pattern text)]
-    (loop [acc []]
+    (loop [acc [], heading-end nil]
       (if (.find m)
-        (let [[id title] (heading-id+title m items-map)]
-          (recur (conj acc {:id id :title title :start (.start m) :end (.end m)})))
+        (let [start (.start m)
+              below-heading? (and heading-end (<= (- start (long heading-end)) 2))]
+          (if (and (not below-heading?) (sentence-goes-on? text start))
+            (recur acc nil)
+            (let [[id title] (heading-id+title m items-map)]
+              (recur (conj acc {:id id :title title :start start :end (.end m)}) (.end m)))))
         acc))))
 
 (defn- part-starts
-  "[start part] of each PART heading of a plain text, in order."
+  "[start part] of each PART heading of a plain text, in order, without
+   mentions within a sentence."
   [^String text]
   (let [^java.util.regex.Matcher m (re-matcher text-part-pattern text)]
     (loop [acc []]
       (if (.find m)
-        (recur (conj acc [(.start m) (str/upper-case (.group m 1))]))
+        (recur (cond-> acc
+                 (not (sentence-goes-on? text (.start m)))
+                 (conj [(.start m) (str/upper-case (.group m 1))])))
         acc))))
 
 (defn- extract-items-text

@@ -4,6 +4,9 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- In plain-text filings, `e/items` took a mention of an item for its heading when the mention begins a line within a sentence (`see` at the end of a line, `Item 6 (Selected Financial Data), and` on the next). The section around it then ended there, and a mention after the real section replaced it: an Item 5 had 122,583 characters instead of 2,374. Such a line is no longer a heading when the line right above it stops in the middle of a sentence. The same for `Part II` in a 10-Q, also in `Part II of this report`. In 2,617 real plain-text filings (10-K and 10-Q, 1996 to 2010) this changes 499 of 36,056 items, in 294 filings; the 7 items no longer found were mentions, not sections. Of Items 1, 1A and 7, 7 instead of 137 now end in the middle of a sentence.
+
 ## [0.5.8] — 2026-12-25
 
 ### Changed
