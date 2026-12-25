@@ -101,6 +101,41 @@
   (testing "a comment does not split a word"
     (is (= "widgets" (text-of "<p>wid<!-- x -->gets</p>")))))
 
+(deftest page-breaks-test
+  (let [a "Interest rates fell for most of the year, so yields on our loans and leases decreased by 83 basis"
+        ps (fn [& parts] (text-of (str/join (map #(str "<p>" % "</p>") parts))))
+        lines (fn [& parts] (str/join "\n\n" parts))]
+    (testing "a sentence that runs over a page is put together, the page number follows it"
+      (is (= (lines (str a " points in 2008.") "21" "Table of Contents" "Yields were 190 basis points.")
+             (ps a "21" "Table of Contents" "points in 2008. Yields were 190 basis points.")))
+      (is (= (lines (str a " points.") "F-21" "WIDGETS INC." "NOTES (continued)" "Next.")
+             (ps a "F-21" "WIDGETS INC." "NOTES (continued)" "points." "Next.")))
+      (is (= (lines (str a " points.") "Widgets Inc. | 2026 Form 10-K | 25" "Next.")
+             (ps a "Widgets Inc. | 2026 Form 10-K | 25" "points." "Next."))))
+    (testing "an abbreviation does not end the sentence"
+      (is (= (lines (str a " points at Widgets Inc. Holdings in the U.S. Virgin Islands.") "21" "Next.")
+             (ps a "21" "points at Widgets Inc. Holdings in the U.S. Virgin Islands. Next."))))
+    (testing "a sentence over several pages"
+      (is (= (lines (str a " points " a " points.") "21" "22" "Next.")
+             (ps a "21" (str "points " a) "22" "points. Next."))))
+    (testing "two page breaks in a row of paragraphs"
+      (is (= (lines (str a " points.") "21" (str a " points.") "22")
+             (ps a "21" (str "points. " a) "22" "points."))))
+    (testing "everything else stays where it is"
+      (doseq [parts [[(str a " points.") "21" "Table of Contents" "Yields were 190 basis points."]
+                     [a "21" "Yields were 190 basis points."]
+                     [a "Overview" "points in 2008."]
+                     [a "points in 2008."]
+                     ["Loans and" "21" "leases"]
+                     [(str a " points; and") "21" "lower rates."]
+                     [a "21" "a. First."]
+                     [a "21"]]]
+        (is (= (apply lines parts) (apply ps parts)))))
+    (testing "the last row of a table is no unfinished sentence"
+      (let [table (str "<table>" (str/join (repeat 5 "<tr><td>Debt obligations</td><td>1,149</td></tr>")) "</table>")]
+        (is (str/ends-with? (text-of table "<p>21</p><p>percentage of sales</p>")
+                            "Debt obligations 1,149\n\n21\n\npercentage of sales"))))))
+
 (deftest pieces-test
   (testing "one entry per node, in document order"
     (let [tree (parse "<!DOCTYPE html><p>a<b>b</b></p><!-- c --><table><tr><td><br>d</td></tr></table>")

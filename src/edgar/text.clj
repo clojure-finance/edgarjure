@@ -249,8 +249,89 @@
       (walk tree {}))
     (separate-fractions (vec out))))
 
+;;; ---------------------------------------------------------------------------
+;;; Sentences that run over a page break
+;;;
+;;; Filings imitate printed pages: a sentence that runs over a page is two
+;;; paragraphs, with the page number and often a "Table of Contents" link and
+;;; the page header between them.
+;;; ---------------------------------------------------------------------------
+
+(defn- unfinished?
+  "True for a paragraph of prose that stops within a sentence. One that ends
+   in \"; and\" is an entry of a list, one of several lines that ends in a
+   figure a table."
+  [^String p]
+  (boolean (and (>= (count p) 80)
+                (let [c (.charAt p (dec (count p)))]
+                  (or (Character/isLowerCase c)
+                      (= \, c)
+                      (and (Character/isDigit c) (not (str/includes? p "\n")))))
+                (not (re-find #";\s*(?:and|or)$" (subs p (- (count p) 10)))))))
+
+(defn- continuation?
+  "True for a paragraph that begins within a sentence: with a lower-case
+   word, not the mark of a list entry (\"a.\", \"o\") or a name (\"iPhone\")."
+  [p]
+  (boolean (re-find #"^(?:a\s|[a-z][a-z-]+(?:[\s,.;:)’']|$))" p)))
+
+(defn- page-mark?
+  "True for a paragraph that shows a page break: a page number (\"21\",
+   \"F-3\", \"- 21 -\", \"Page 21\"), a page footer that ends in one
+   (\"Apple Inc. | 2026 Form 10-K | 25\") or a link to the contents."
+  [p]
+  (boolean (or (re-matches #"(?i)(?:page\s*)?[-–—\s]*(?:[A-Z]{1,3}\s?[-–—]\s?)?\d{1,3}[-–—\s]*" p)
+               (re-find #"(?i)(?:\||\bpage)\s*(?:[A-Z]{1,3}-)?\d{1,3}$" p)
+               (re-find #"(?i)\btable of contents\b" p))))
+
+(defn- page-break
+  "The number of paragraphs at the start of ps that make up a page break
+   within a sentence: a few short ones, a page mark among them, followed by
+   the rest of the sentence. nil if there is none."
+  [ps]
+  (let [between (take-while #(and (<= (count %) 120) (not (continuation? %))) (take 8 ps))
+        n (count between)]
+    (when (and (some page-mark? between)
+               (some-> (first (drop n ps)) continuation?))
+      n)))
+
+(def ^:private abbreviations
+  #{"approx" "art" "co" "corp" "dr" "etc" "fig" "inc" "jr" "ltd" "mr" "mrs"
+    "ms" "no" "nos" "sec" "sr" "st" "vs"})
+
+(defn- split-sentence
+  "[sentence rest] of a paragraph, rest nil when there is no second sentence.
+   Doubtful ends, after an abbreviation or initial, do not count."
+  [p]
+  (let [m (re-matcher #"(\S*)[.!?][”\"’')\]]*(\s+)(?=[“\"‘(]?[A-Z0-9•])" p)]
+    (loop []
+      (cond
+        (not (.find m)) [p nil]
+        (let [word (str/replace (.group m 1) #"^[^\p{L}\d]+" "")]
+          (or (re-matches #"\p{L}|.*\..*\p{L}.*|\p{L}.*\..*" word)
+              (abbreviations (str/lower-case word)))) (recur)
+        :else [(subs p 0 (.start m 2)) (subs p (.end m 2))]))))
+
+(defn- rejoin-pages
+  "text with the sentences that run over a page break in one piece. What was
+   between the two halves follows the sentence."
+  [text]
+  (loop [out [], moved [], [p & more] (str/split text #"\n\n" -1)]
+    (if (nil? p)
+      (str/join "\n\n" out)
+      (if-let [n (when (unfinished? p) (page-break more))]
+        (let [[sentence others] (split-sentence (nth more n))
+              whole (str p " " sentence)
+              moved (into moved (take n more))
+              later (drop (inc n) more)]
+          (if others
+            (recur (-> out (conj whole) (into moved)) [] (cons others later))
+            (recur out moved (cons whole later))))
+        (recur (-> out (conj p) (into moved)) [] more)))))
+
 (defn join-pieces
-  "The text of consecutive pieces."
+  "The text of consecutive pieces. Sentences that run over a page break are
+   put together again."
   [ps]
   (let [sb (StringBuilder.)]
     (doseq [[break ^String text] ps :when text]
@@ -261,7 +342,7 @@
       (when (pos? (.length sb))
         (.append sb ^String (separators break)))
       (.append sb text))
-    (str/trim (str sb))))
+    (rejoin-pages (str/trim (str sb)))))
 
 (defn html-text
   "The text of a hickory tree."
