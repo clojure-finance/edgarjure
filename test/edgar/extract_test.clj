@@ -535,6 +535,39 @@
       (is (= {"14" ["Exhibits and Financial Statement Schedules" "List."]}
              (items-of (html "<p>Item 14. Exhibits and Financial Statement Schedules</p><p>List.</p>")))))))
 
+(deftest split-headings-test
+  (testing "a heading over several elements has its whole title, and the text begins after it"
+    (doseq [heading ["<div><span>Item 1A.</span><span>Risk Factors.</span></div>"
+                     "<div><span>ITEM 1A. RIS</span><span>K FACTORS</span></div>"
+                     "<p><font>Item 1A.</font></p><p><font>Risk Factors</font></p>"
+                     "<p>Item 1A. Risk\nFactors</p>"
+                     ;; an empty page header before the heading itself
+                     "<div><p>PART I</p><p><span>Item 1A</span></p><p>&nbsp;</p></div><div><p><span>ITEM 1A. RIS</span><span>K FACTORS</span></p></div>"]]
+      (let [[title text] ((items-of (html "<p>Item 1. Business</p><p>Widgets.</p>" heading
+                                          "<p>The market may fall.</p><p>Item 2. Properties</p><p>None.</p>")) "1A")]
+        (is (= "risk factors" (str/replace (str/lower-case title) "." "")))
+        (is (= "The market may fall." text)))))
+  (testing "a section that begins on the line of its heading"
+    (is (= {"1B" ["Unresolved Staff Comments." "None"]
+            "9A" ["Controls and Procedures." "See \"Controls\" at Page 106."]}
+           (items-of (html "<div><span>Item 1B.</span> <span>Unresolved Staff Comments. None</span></div>"
+                           "<div><span>Item 9A.</span> <span>Controls and Procedures. See \"Controls\" at Page 106.</span></div>")))))
+  (testing "a page header, then a PART heading or a note before the heading itself"
+    (is (= {"1" ["BUSINESS" "Note\n\nThis report has estimates.\n\nITEM 1. BUSINESS\n\nWidgets.\n\nPART II"]
+            "5" ["MARKET FOR COMMON EQUITY" "None."]}
+           (items-of (html "<p>PART I</p><p>Item 1</p><p>Note</p><p>This report has estimates.</p><p>ITEM 1. BUSINESS</p><p>Widgets.</p>"
+                           "<p>PART II</p><p>Item 5</p><p>PART II</p><p><span>ITEM 5. MARKET FOR</span> <span>COMMON EQUITY</span></p><p>None.</p>")))))
+  (testing "text that is not a title stays text"
+    (is (= {"10" ["" "In accordance with General Instruction G(3), this is omitted."]
+            "3" ["Legal Proceedings" "We are a party to several proceedings."]}
+           (items-of (html "<p><font>Item 10.</font></p><p>In accordance with General Instruction G(3), this is omitted.</p>"
+                           "<p>Item 3. Legal Proceedings</p><p>We are a party to several proceedings.</p>")))))
+  (testing "a title over several lines of a plain-text filing"
+    (is (= {"7" ["MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS" "Sales grew."]
+            "9" ["Changes in and Disagreements with Accountants on Accounting and Financial Disclosure." "None."]}
+           (items-of (str "ITEM 7.\n     MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND\n     RESULTS OF OPERATIONS\n\nSales grew.\n\n"
+                          "Item 9. Changes in and Disagreements with Accountants on Accounting and\n        Financial Disclosure.\n\nNone.\n"))))))
+
 (deftest repeated-headings-plain-text-test
   (let [text (str "ITEM 1. BUSINESS\nWe make widgets.\n\n<PAGE>\nITEM 1. BUSINESS (Continued)\n"
                   "We sell them.\n\n<PAGE>\nITEM 1. BUSINESS\nWe repair them.\n\n"

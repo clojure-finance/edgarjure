@@ -32,7 +32,9 @@
 ;;; Breaks between texts: 0 none, 1 space, 2 line break, 3 blank line
 ;;; ---------------------------------------------------------------------------
 
-(def ^:private separators ["" " " "\n" "\n\n"])
+(def separators
+  "The text of a break, by its number."
+  ["" " " "\n" "\n\n"])
 
 (def ^:private block-tags
   #{:address :article :aside :blockquote :body :caption :center :dd :div :dl

@@ -534,6 +534,161 @@
             pieces
             (remove heading? (table-spans flat-nodes)))))
 
+;;; Titles
+;;;
+;;; A heading may be split over several elements or lines, and the one found
+;;; above may only have its beginning: "Item 1A." in one <span> and "Risk
+;;; Factors" in the next, or a page header "Item 1A" right before the heading
+;;; itself. The title is therefore completed from the text that follows.
+
+(defn- dangling?
+  "True for a title that stops in the middle: \"Controls and\"."
+  [title]
+  (boolean (re-find #"(?i)(?:(?:^|\s)(?:and|&|of|the|to|for|a|in|on|with|by|or|about)|,)$" title)))
+
+(defn- prose-start?
+  "True for a text that begins like a sentence, not like a title."
+  [s]
+  (boolean (re-find #"(?i)^(?:the|in|see|we|our|none|not|there|this|these|as|for|information|omitted|incorporated)\b" s)))
+
+(defn- title-case?
+  "True when the longer words of a text begin with a capital letter."
+  [s]
+  (let [words (re-seq #"\p{L}[\p{L}'’]*" s)]
+    (and (seq words)
+         (every? #(or (< (count %) 5) (Character/isUpperCase ^char (first %))) words))))
+
+(defn- title-part
+  "The part of a line that can belong to a title: up to the end of its first
+   sentence, without a page number at the end (table of contents)."
+  [line]
+  (-> (or (re-find #"^.*?\p{L}{3}[)\]]?[.:](?=\s+\S)" line) line)
+      (str/replace #"(?:\s*\.{3,}.*|\s+-?(?:[A-Z]-)?\d{1,3}-?|\s*\*)?\s*$" "")))
+
+(defn- line-at [s pos] (re-find #"^[^\n]*" (subs s pos)))
+
+(defn- title-end
+  "The position in s after title, which begins at start or after white space
+   there; white space may differ. nil when s has another text there."
+  [^String s start title]
+  (loop [i start, title (seq (str/replace title #"[\s\u00A0]+" ""))]
+    (cond
+      (nil? title) i
+      (>= i (count s)) nil
+      (Character/isWhitespace (.charAt s i)) (recur (inc i) title)
+      (= (.charAt s i) (first title)) (recur (inc i) (next title))
+      :else nil)))
+
+(defn- begin-title
+  "The title, up to its end or the end of the line, that begins at pos in s,
+   or nil. On the line of the item number it must look like a title; on a
+   later one it must begin like the label of the item."
+  [s pos label]
+  (let [part (title-part (line-at s pos))
+        same-line? (not (re-find #"\n\s*$" (subs s 0 pos)))
+        word #(some->> (label-words %) first (re-find #"^.{1,6}"))
+        labelled? (and label (= (word part) (word label)))]
+    (when (and (<= 1 (count part) 200)
+               (not (prose-start? part))
+               (or labelled? (and same-line? (title-case? part))))
+      part)))
+
+(defn- more-title
+  "The text at pos in s, white space included, that continues title, or nil:
+   the rest of a word, what a title that stops in the middle needs, missing
+   words of the item's label, or a second line in lower case."
+  [s pos title label]
+  (let [line (line-at s pos)
+        known #(count (filter (set (label-words %)) (distinct (label-words label))))]
+    (if (str/blank? line)
+      (when-let [[_ space nxt] (re-find #"^(\s*?\n[^\S\n]*)(\S[^\n]*)" (subs s pos))]
+        (let [part (title-part nxt)]
+          (when (and (< (count part) 120)
+                     (not (re-find #"[.:]$" title))
+                     (or (and (dangling? title) (or (title-case? part) (re-find #"^\p{Ll}" part)))
+                         (and (not (str/includes? space "\n\n"))
+                              (or (re-find #"^\p{Ll}{2,}\s" part)
+                                  (and (title-case? part) (> (known (str title " " part)) (known title)))))))
+            (str space part))))
+      (let [part (title-part line)
+            cut? (and (re-find #"\p{L}$" title) (re-find #"^[\p{L}'’]" line))]
+        (cond
+          (str/blank? part) nil
+          (and (<= (+ (count title) (count part)) 200)
+               (or cut?
+                   (dangling? title)
+                   (and (title-case? part) (> (known (str title part)) (known title)))))
+          part
+          cut? (re-find #"^[\p{L}'’]+" line))))))
+
+(defn- after-number
+  "The position after \"Item 1A.\" when a heading of the item is at pos in s,
+   after a PART heading perhaps; else nil."
+  [s pos item-id items-map]
+  (let [bare #(str/replace % #"^[IVX]+-" "")
+        pos (+ pos (count (re-find #"(?i)^\s*part\s+[IVX]+\s*\n\s*(?=item\b)" (subs s pos))))
+        m (re-matcher item-pattern (subs s pos))]
+    (when (.find m)
+      (let [[id title] (heading-id+title m items-map)]
+        (when (= (bare item-id) (bare (normalize-item-id id)))
+          (- (+ pos (.end m 2)) (count title)))))))
+
+(defn- later-title
+  "The title of the first heading of the item within its text that has one,
+   for a section that begins with an empty page header (\"Item 1\") and a
+   note before the heading itself."
+  [text item-id items-map]
+  (some (fn [line]
+          (when-let [pos (after-number line 0 item-id items-map)]
+            (begin-title line pos (items-map item-id))))
+        (re-seq #"(?im)^item\b[^\n]*" text)))
+
+(defn- complete-title
+  "Reads the title of an item again from s, the text of the document from its
+   heading on. Returns {:title :end}, end being the position in s where the
+   section begins, or nil when title, the one found first, is complete."
+  [s title item-id items-map]
+  (let [label (items-map item-id)
+        start (after-number s 0 item-id items-map)
+        ;; an empty heading, then the heading itself
+        begin (when (and start (str/blank? title))
+                (last (take 4 (take-while some? (iterate #(after-number s % item-id items-map) start)))))
+        [found end] (if begin
+                      (when-let [t (begin-title s begin label)] [t (+ begin (count t))])
+                      (when-let [end (and start (title-end s start title))] [title end]))]
+    (when found
+      (let [[full end] (loop [title found, end end, n 0]
+                         (if-let [more (when (< n 4) (more-title s end title label))]
+                           (recur (str title more) (+ end (count more)) (inc n))
+                           [title end]))]
+        (when (not= full title)
+          {:title (str/trim (str/replace full #"\s+" " ")) :end end})))))
+
+(defn- finish-heading
+  "[title body] of the item whose heading is at node-index: the title,
+   completed if need be, and the pieces of text after it, up to end."
+  [pieces {:keys [item-id title node-index body-start]} end items-map]
+  (let [head (->> (range node-index end)
+                  (filter #(nth pieces %))
+                  (take 20)
+                  (reductions (fn [{:keys [stop]} i]
+                                (let [[break text] (nth pieces i)
+                                      start (+ stop (count (text/separators break)))]
+                                  {:index i :break break :text text :start start :stop (+ start (count text))}))
+                              {:stop 0})
+                  rest
+                  vec)
+        s (apply str (mapcat (fn [{:keys [break text]}] [(text/separators break) text]) head))
+        done (complete-title s (text/decode-c1 title) item-id items-map)]
+    (if-not done
+      [title (subvec pieces (min body-start end) end)]
+      (let [{:keys [index break text start]} (first (filter #(< (:end done) (:stop %)) head))]
+        [(:title done)
+         (cond
+           (nil? index) (subvec pieces (min end (inc (:index (peek head)))) end)
+           (<= (:end done) start) (subvec pieces index end)
+           :else (assoc (subvec pieces index end) 0 [break (subs text (- (:end done) start))]))]))))
+
 (defn- extract-items-html
   "Main HTML extraction path. Returns a map of item-id ->
    {:title \"...\" :text \"...\" :method :html-heading-boundaries}.
@@ -554,14 +709,18 @@
          all-count (count all-boundaries)]
      (into {}
            (keep-indexed
-            (fn [i {:keys [item-id title body-start]}]
+            (fn [i {:keys [item-id] :as boundary}]
               (when (target-ids item-id)
                 (let [next-idx (when (< (inc i) all-count)
                                  (:node-index (nth all-boundaries (inc i))))
                       end-idx (or next-idx (count flat))
-                      body (subvec pieces (min body-start end-idx) end-idx)]
-                  [item-id {:title title
-                            :text (text/join-pieces body)
+                      items-map (or (:items-map opts) {})
+                      [title body] (finish-heading pieces boundary end-idx items-map)
+                      text (text/join-pieces body)]
+                  [item-id {:title (if (str/blank? title)
+                                     (or (later-title text item-id items-map) title)
+                                     title)
+                            :text text
                             :method :html-heading-boundaries}])))
             all-boundaries)))))
 
@@ -633,10 +792,13 @@
                     :end end})
          matches (tidy-headings matches (or items-map {}) (constantly false))]
      (into {}
-           (for [[{:keys [item-id title end]} next-m] (partition-all 2 1 matches)
+           (for [[{:keys [item-id title start end]} next-m] (partition-all 2 1 matches)
                  :when (target-ids item-id)]
              (let [body-end (if next-m (:start next-m) (count text))
-                   body (str/trim (subs text end body-end))]
+                   head (subs text start (min body-end (+ end 1500)))
+                   done (complete-title head title item-id (or items-map {}))
+                   title (:title done title)
+                   body (str/trim (subs text (if done (+ start (:end done)) end) body-end))]
                [item-id {:title title
                          :text body
                          :method :plain-text-regex}]))))))
