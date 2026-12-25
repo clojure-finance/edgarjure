@@ -628,6 +628,42 @@
                           "Item 2. Management's Discussion\n\nGood.\n\nPART II - OTHER INFORMATION\n\nItem 1. Legal Proceedings\n\nNone.\n")
                      :form "10-Q"))))))
 
+(def ^:private toc-lines
+  "PART I\nItem 6. Selected Financial Data 3\nItem 7. Management's Discussion 4\nItem 8. Financial Statements 9\nItem 14. Exhibits 10\n\n")
+
+(def ^:private body-lines
+  (str "ITEM 6. SELECTED FINANCIAL DATA\n\nSales 10.\n\nITEM 7. MANAGEMENT'S DISCUSSION\n\nSales grew.\n\n"
+       "ITEM 8. FINANCIAL STATEMENTS\n\nSee page F-1.\n\nITEM 14. EXHIBITS\n\n"))
+
+(deftest headings-out-of-place-test
+  (testing "a line of a list of 8-K reports does not replace the section of that number"
+    (doseq [stray ["Current Report on Form 8-K, reporting\n   Items 7 and 12.\n\n(c) Exhibits."
+                   "Reports on Form 8-K:\n\nItem 7. Press Releases\n\nMay 1."
+                   "Income before extraordinary\n  item 7 10,200 9,100"]]
+      (is (= {"6" ["SELECTED FINANCIAL DATA" "Sales 10."] "7" ["MANAGEMENT'S DISCUSSION" "Sales grew."]
+              "8" ["FINANCIAL STATEMENTS" "See page F-1."] "14" ["EXHIBITS" stray]}
+             (items-of (str toc-lines body-lines stray "\n")))
+          stray)))
+  (testing "several of them"
+    (is (= {"6" "Sales 10." "7" "Sales grew." "8" "See page F-1."
+            "14" "Item 6. Resignations\n\nMay 1.\n\nItem 7. Exhibits\n\nMay 2."}
+           (update-vals (items-of (str toc-lines body-lines "Item 6. Resignations\n\nMay 1.\n\nItem 7. Exhibits\n\nMay 2.\n")) second))))
+  (testing "a mention with the title of the item, after a line that ends in a period"
+    (is (= ["SELECTED FINANCIAL DATA" "Sales 10."]
+           ((items-of (str toc-lines body-lines "The accounting changes of the year are described in \"PART II.\nItem 6: Selected Data, Recent Accounting Changes, Notes.\"\n")) "6"))))
+  (testing "a second section with the title of the item stays"
+    (doseq [heading ["ITEM 8. FINANCIAL STATEMENTS" "ITEM 8, ITEM 14(a)(1) AND (2)\n\nLIST OF FINANCIAL STATEMENTS" "ITEM 8\nAPPENDIX B\nFINANCIAL STATEMENTS"]]
+      (is (str/ends-with? (second ((items-of (str toc-lines body-lines "None.\n\n<PAGE>\n" heading "\n\nBalance sheet.\n")) "8")) "Balance sheet.")
+          heading)))
+  (testing "sections in an order of their own, and an item that only the table of contents has besides"
+    (is (= {"6" "Sales 10." "7" "Sales grew." "8" "Balance sheet." "14" "None."}
+           (update-vals (items-of (str toc-lines "ITEM 7. MD&A\n\nSales grew.\n\nITEM 6. DATA\n\nSales 10.\n\nITEM 14. EXHIBITS\n\nNone.\n\nITEM 8. ACCOUNTS\n\nBalance sheet.\n")) second))))
+  (testing "HTML"
+    (is (= {"6" ["Selected Financial Data" "Sales 10."] "7" ["Management's Discussion" "Sales grew."]
+            "15" ["Exhibits" "Reports on Form 8-K:\n\nItem 7. Press Releases\n\nMay 1."]}
+           (items-of (html "<p>Item 6. Selected Financial Data</p><p>Sales 10.</p><p>Item 7. Management's Discussion</p><p>Sales grew.</p>"
+                           "<p>Item 15. Exhibits</p><p>Reports on Form 8-K:</p><p>Item 7. Press Releases</p><p>May 1.</p>"))))))
+
 (deftest item-numbers-test
   (testing "a longer number is no item"
     (is (= {"11" ["Executive Compensation" "Omitted.\n\nItem 1119 of Regulation AB, Affiliations\n\nNone.\n\nItem 405 of Regulation S-K\n\nNone."]}

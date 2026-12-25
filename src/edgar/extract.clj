@@ -458,6 +458,62 @@
                 run))
             (partition-by :item-id kept))))
 
+(defn- key-word
+  "The start of the first word that tells a label or title from others."
+  [label]
+  (some->> label label-words first (re-find #"^.{1,6}")))
+
+(defn- titled-as?
+  "True when a heading has the first word of one of the labels in its title or,
+   as a capitalized word, in :below, the text that begins with the heading."
+  [{:keys [title below]} labels]
+  (boolean (some (fn [word]
+                   (or (str/includes? (str/lower-case (str title)) word)
+                       (re-find (re-pattern (str "\\b(?:" (str/capitalize word) "|" (str/upper-case word) ")"))
+                                (str below))))
+                 (keep key-word labels))))
+
+(defn- item-order
+  "[part number letter] of an item id, to compare the places of two items in a
+   10-K or 10-Q; nil for the ids of an 8-K, which have no fixed order."
+  [item-id]
+  (when-let [[_ part number letter] (re-matches #"(?:([IVX]+)-)?(\d{1,2})([A-Z])?" (str item-id))]
+    [(get {"I" 1 "II" 2 "III" 3 "IV" 4} part 0) (parse-long number) (str letter)]))
+
+(defn- drop-strays
+  "Leaves out the headings that are out of place: the last one of an item (the
+   one that counts) stands among other items, such as the \"Item 7\" of a list
+   of 8-K reports after item 15, while an earlier one stands where the item
+   belongs. A heading with the title of the item stays, since the financial
+   statements at the end of a filing may well have a second \"Item 8\"; the
+   title is that of items-map, of earlier years or of the heading in place, and
+   may stand in :below. One with :mention? is left out all the same. The
+   earlier heading must have the section of another item right after it; in a
+   table of contents it is followed by another entry."
+  [headings items-map]
+  (loop [headings (vec headings)]
+    (let [id-at (mapv :item-id headings)
+          order (mapv item-order id-at)
+          last-of (into {} (map-indexed (fn [i id] [id i])) id-at)
+          lasts (filter order (vals last-of))
+          misplaced (fn [i]
+                      (count (filter #(and (not= (id-at i) (id-at %))
+                                           (= (< % i) (neg? (compare (order i) (order %)))))
+                                     lasts)))
+          stray? (fn [i]
+                   (let [{:keys [item-id mention?] :as h} (headings i)]
+                     (some #(and (= (id-at %) item-id)
+                                 (not= (id-at (inc %)) item-id)
+                                 (= (inc %) (last-of (id-at (inc %))))
+                                 (< (misplaced %) (misplaced i))
+                                 (or mention?
+                                     (not (titled-as? h [(items-map item-id) (earlier-labels item-id)
+                                                         (:title (headings %))]))))
+                           (range i))))]
+      (if-let [i (first (filter stray? (sort > lasts)))]
+        (recur (into (subvec headings 0 i) (subvec headings (inc i))))
+        headings))))
+
 (defn- within-sentence?
   "True for a <span> with other text before it in the same paragraph, such as
    the \"Item 1\" of \"see <span>Item 1</span>. Business\": a cross-reference,
@@ -487,6 +543,14 @@
        (< node-index (+ (:node-index prev) (subtree-node-count (nth flat-nodes (:node-index prev)))))
        (every? #(or (not (string? %)) (str/blank? (text/node-text %)))
                (subvec flat-nodes (:node-index prev) node-index))))
+
+(defn- text-from
+  "The first n characters of the text from the node at idx on."
+  [flat-nodes idx n]
+  (loop [nodes (seq (subvec flat-nodes idx)), out ""]
+    (if (and nodes (< (count out) n))
+      (recur (next nodes) (if (string? (first nodes)) (str out " " (text/node-text (first nodes))) out))
+      (subs out 0 (min n (count out))))))
 
 (defn- find-item-boundaries
   "Returns a seq of {:item-id :title :node-index :body-start} sorted by
@@ -550,7 +614,11 @@
                                     (subvec flat-nodes (:node-index a) (:node-index b))))
          {ends true starts false}
          (group-by (comp nil? :item-id)
-                   (tidy-headings headings (or items-map {}) no-text-between?))]
+                   (tidy-headings headings (or items-map {}) no-text-between?))
+         {best true others false} (group-by #(= 2 (:rank %)) starts)
+         starts (concat (drop-strays (map #(assoc % :below (text-from flat-nodes (:node-index %) 250)) best)
+                                     (or items-map {}))
+                        others)]
      ;; keep last occurrence of each item-id (body heading, not TOC)
      (->> (concat listed (sort-by (juxt :rank :node-index) starts))
           (reduce (fn [acc x] (assoc acc (:item-id x) x)) {})
@@ -884,19 +952,43 @@
                    "|\\b(?:and|or|see|in|to|of|under|with|by|from)\\s+part\\s+[IVX]+"
                    "|(?<![\\w.!?)\"“”'’`])[\"“'‘`]+)$")))
 
+(defn- line-above
+  "The line right above the one that begins at pos, without tags; \"\" at the
+   start of the text."
+  [^String text ^long pos]
+  (if (pos? pos)
+    (let [end (dec pos)]
+      (-> (subs text (inc (.lastIndexOf text "\n" (dec end))) end)
+          (str/replace #"<[^>]*>" " ")
+          str/trim))
+    ""))
+
+(def ^:private bare-line
+  "A line that may stand right above a heading: a PART heading, or the \"and\"
+   between two headings."
+  #"(?i)\W*(?:part\s+[IVX]+\W*|and|or|&)")
+
 (defn- sentence-goes-on?
   "True when the line right above the one that begins at pos stops in the
    middle of a sentence, so that \"Item 6\" or \"Part II\" at pos is a mention:
    \"see\\nItem 6 (Selected Financial Data)\". A blank line, a PART heading and
    the \"and\" between two headings may stand above a heading."
-  [^String text ^long pos]
-  (and (pos? pos)
-       (let [end (dec pos)
-             line (-> (subs text (inc (.lastIndexOf text "\n" (dec end))) end)
-                      (str/replace #"<[^>]*>" " ")
-                      str/trim)]
-         (and (not (re-matches #"(?i)\W*(?:part\s+[IVX]+\W*|and|or|&)" line))
-              (boolean (re-find open-line-end line))))))
+  [text pos]
+  (let [line (line-above text pos)]
+    (and (not (re-matches bare-line line))
+         (boolean (re-find open-line-end line)))))
+
+(defn- after-prose?
+  "True for a line that looks like a mention of an item although the line above
+   it may end a sentence: that line is prose, and most words behind the number
+   are not those of the title (\"Item 1. Business, Recent Developments\")."
+  [text {:keys [item-id title start]} items-map]
+  (let [line (line-above text start)
+        known (set (mapcat label-words [(items-map item-id) (earlier-labels item-id)]))
+        words (label-words title)]
+    (and (< 45 (count line))
+         (boolean (re-find #"\p{Ll}" line))
+         (< (* 2 (count (filter known words))) (count words)))))
 
 (defn- heading-matches
   "All item headings of a plain text as {:id :title :start :end}, without
@@ -956,7 +1048,12 @@
                     :title (str/replace title #"^[\s\-–—]+|\s+[\-–—]*$" "")
                     :start start
                     :end end})
-         matches (tidy-headings matches (or items-map {}) (constantly false))]
+         matches (->> (tidy-headings matches (or items-map {}) (constantly false))
+                      (map (fn [{:keys [start] :as h}]
+                             (assoc h
+                                    :below (subs text start (min (count text) (+ start 250)))
+                                    :mention? (after-prose? text h (or items-map {})))))
+                      (#(drop-strays % (or items-map {}))))]
      (into {}
            (for [[{:keys [item-id title start end]} next-m] (partition-all 2 1 matches)
                  :when (target-ids item-id)]
