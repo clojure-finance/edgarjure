@@ -127,13 +127,8 @@
   "Normalise one frames :data entry. The SEC returns :cik as a plain number;
    pad it to the 10-digit string used everywhere else in the library."
   [row]
-  (if (:cik row)
-    (update row :cik
-            #(cond
-               (number? %) (format "%010d" (long %))
-               (and (string? %) (re-matches #"\d+" %)) (format "%010d" (Long/parseLong %))
-               :else %))
-    row))
+  (cond-> row
+    (:cik row) (update :cik core/pad-cik)))
 
 (defn get-concept-frame
   "Fetch cross-sectional data for a concept across all companies for a period.

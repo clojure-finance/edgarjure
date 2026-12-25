@@ -93,8 +93,9 @@
 (defn get-company
   "Fetch full company metadata map from SEC submissions endpoint.
    Accepts ticker string or CIK (string or integer).
-   Returns a map with keys :cik :name :tickers :sic :sic-description
-   :state-of-incorporation :fiscal-year-end :filings and more.
+   Returns the raw response with the SEC's own keys: :cik :name :tickers :sic
+   :sicDescription :stateOfIncorporation :fiscalYearEnd :filings and more
+   (company-metadata has them in kebab-case).
    Throws ex-info with :type ::unknown-ticker when a ticker cannot be resolved."
   [ticker-or-cik]
   (core/edgar-get (core/cik-url (company-cik ticker-or-cik))))

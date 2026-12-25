@@ -1,7 +1,7 @@
 {:ruleset :compustat
  :statement :income
  :taxonomy "us-gaap"
- :version "2026-10-15"
+ :version "2026-10-20"
  :notes "Reclassification rules approximating Compustat income statement item
 definitions, as an independent empirical approximation computed from public
 SEC filings only. Developed and checked against a licensed Compustat annual extract
@@ -216,8 +216,7 @@ Taxes chain (e.g. as a cost-of-revenue component) are not seen."}
    :compustat "REVT"
    :formula [:= "Revenue"]
    :notes "No excise netting applies: REVT is the Revenue line as tagged, so the
-item exists for every filer, not only excise filers. 92% within 1% on the
-13 industrials (first-reported values)."}
+item exists for every filer, not only excise filers."}
   {:id :gross-profit-net-revenue
    :target "Gross Profit (Compustat)"
    :compustat "REVT - COGS"

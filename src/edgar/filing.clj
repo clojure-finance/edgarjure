@@ -17,15 +17,6 @@
   [{:keys [cik accessionNumber]}]
   (core/archive-url cik accessionNumber (str accessionNumber "-index.html")))
 
-(defn- node-text
-  "Recursively extract all text from a hickory node. Normalizes non-breaking
-   spaces (\\u00A0) to regular spaces."
-  [node]
-  (cond
-    (string? node) (str/replace node "\u00A0" " ")
-    (map? node) (str/join "" (map node-text (:content node)))
-    :else ""))
-
 (defn- parse-filing-index-html
   "Parse an HTML filing index page into
    {:files [...] :formType \"...\" :filingDate \"YYYY-MM-DD\"
@@ -38,7 +29,7 @@
         ;; capture the full form type — multi-word forms exist (SCHEDULE 13D,
         ;; SC 13D, S-1 MEF, N-CSRS); a \" - description\" suffix is dropped
         form-type (some->> (sel/select (sel/tag :strong) tree)
-                           (map #(str/trim (node-text %)))
+                           (map #(str/trim (text/node-text %)))
                            (some #(second (re-matches #"Form\s+(.+?)(?:\s+-\s.*)?" %))))
         filing-date (some->> (map vector
                                   (map node-str (sel/select (sel/class "infoHead") tree))
@@ -47,14 +38,14 @@
         ;; one companyName span per entity: "STARBUCKS CORP (Filer) CIK: 0000829224 (see all ...)"
         filers (->> (sel/select (sel/class "companyName") tree)
                     (keep #(when-let [[_ nm role cik] (re-find #"(?s)^\s*(.*?)\s*\(\s*([^)]+?)\s*\)\s*CIK\s*:\s*(\d{10})"
-                                                               (node-text %))]
+                                                               (text/node-text %))]
                              {:name nm :role role :cik (core/pad-cik cik)}))
                     vec)
         rows (sel/select (sel/descendant (sel/tag :table) (sel/tag :tr)) tree)
         files (->> rows
                    (map (fn [row]
                           (let [cells (sel/select (sel/child (sel/tag :td)) row)
-                                texts (mapv #(str/trim (node-text %)) cells)]
+                                texts (mapv #(str/trim (text/node-text %)) cells)]
                             (when (= 5 (count texts))
                               {:sequence (nth texts 0)
                                :description (nth texts 1)
@@ -62,8 +53,8 @@
                                            a-node (first (when doc-cell
                                                            (sel/select (sel/tag :a) doc-cell)))]
                                        (if a-node
-                                         (str/trim (node-text a-node))
-                                         (let [t (str/trim (node-text doc-cell))]
+                                         (str/trim (text/node-text a-node))
+                                         (let [t (str/trim (text/node-text doc-cell))]
                                            (when-not (str/blank? t) t))))
                                :type (nth texts 3)
                                :size (nth texts 4)}))))

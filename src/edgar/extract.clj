@@ -228,17 +228,8 @@
 ;;; Hickory tree utilities
 ;;; ---------------------------------------------------------------------------
 
-(defn- node-text
-  "Recursively extract all text strings from a hickory node.
-   Normalizes non-breaking spaces (\\u00A0) to regular spaces."
-  [node]
-  (cond
-    (string? node) (str/replace node "\u00A0" " ")
-    (map? node) (str/join "" (map node-text (:content node)))
-    :else ""))
-
 (defn- leading-text
-  "The start of node-text: at least the first n non-blank characters, or all
+  "The start of edgar.text/node-text: at least the first n non-blank characters, or all
    of it when there are fewer. Every kind of space is an ordinary one: some
    filing software writes \"Item&#8201;5.02\" with a thin space. Elements nest, so building the whole text of
    each one would take time that grows with size times depth."
@@ -379,7 +370,7 @@
                (let [node (nth flat-nodes table)
                      n (count (distinct (map :item-id in-table)))]
                  (cond
-                   (and (>= n 3) (< (count (node-text node)) (* n 400))) 0
+                   (and (>= n 3) (< (count (text/node-text node)) (* n 400))) 0
                    (heading-cells node) 2
                    :else 1)))
         ranks (into {nil 2}
@@ -494,7 +485,7 @@
        (not= item-id (:item-id prev))
        (str/starts-with? (:item-id prev) item-id)
        (< node-index (+ (:node-index prev) (subtree-node-count (nth flat-nodes (:node-index prev)))))
-       (every? #(or (not (string? %)) (str/blank? (node-text %)))
+       (every? #(or (not (string? %)) (str/blank? (text/node-text %)))
                (subvec flat-nodes (:node-index prev) node-index))))
 
 (defn- find-item-boundaries
@@ -555,7 +546,7 @@
               (map #(table-heading % flat-nodes))
               (group-by (comp zero? :rank)))
          no-text-between? (fn [a b]
-                            (every? #(or (not (string? %)) (str/blank? (node-text %)))
+                            (every? #(or (not (string? %)) (str/blank? (text/node-text %)))
                                     (subvec flat-nodes (:node-index a) (:node-index b))))
          {ends true starts false}
          (group-by (comp nil? :item-id)
@@ -810,15 +801,17 @@
            (or (<= (:end done) start) (nil? (nth pieces index))) (subvec pieces index end)
            :else (assoc (subvec pieces index end) 0 [break (subs text (- (:end done) start))]))]))))
 
+(def ^:private part-heading-at-end
+  (re-pattern (str "(?im)^[ \\t]*(?:<PAGE>[ \\t\\d]*)?part[ \\t]+(?:I{1,3}|IV)\\b"
+                   "[\\s.:;*\\-–—_=]*(?:(?:other|financial)\\s+information\\b\\.?)?"
+                   "(?:<PAGE>|[\\s\\d.*\\-–—_=])*\\z")))
+
 (defn- trim-part-heading
   "Leaves out the heading of the next part (\"PART II\", \"PART II - OTHER
    INFORMATION\") at the end of the last item of a part."
   [text]
   (let [from (max 0 (- (count text) 400))
-        m (re-matcher (re-pattern (str "(?im)^[ \\t]*(?:<PAGE>[ \\t\\d]*)?part[ \\t]+(?:I{1,3}|IV)\\b"
-                                       "[\\s.:;*\\-–—_=]*(?:(?:other|financial)\\s+information\\b\\.?)?"
-                                       "(?:<PAGE>|[\\s\\d.*\\-–—_=])*\\z"))
-                      (subs text from))]
+        m (re-matcher part-heading-at-end (subs text from))]
     (if (.find m)
       (let [before (subs text 0 (+ from (.start m)))
             line (peek (str/split-lines (subs before (max 0 (- (count before) 200)))))]
@@ -981,25 +974,20 @@
   (let [form (:form filing)
         items-map (items-for-form form)
         opts {:parts? (= "10-Q" (form-family form))
-              :items-map items-map}
+              :items-map items-map
+              :remove-tables? remove-tables?}
         target-ids (if items
                      (set (map normalize-item-id items))
                      (set (keys items-map)))
         html (filing/filing-html filing)]
     (cond
-      ;; modern HTML path
-      (text/html-content? html)
-      (let [tree (-> html hickory/parse hickory/as-hickory)]
-        (extract-items-html tree target-ids (assoc opts :remove-tables? remove-tables?)))
+      (str/blank? html) {}
 
-      ;; plain-text path — either filing-html returned raw text, or no html at all
+      (text/html-content? html)
+      (extract-items-html (hickory/as-hickory (hickory/parse html)) target-ids opts)
+
       :else
-      (let [text (if (and html (not (str/blank? html)))
-                   html
-                   (filing/filing-text filing))]
-        (if (str/blank? text)
-          {}
-          (extract-items-text text target-ids (assoc opts :remove-tables? remove-tables?)))))))
+      (extract-items-text html target-ids opts))))
 
 (defn extract-item
   "Extract a single item section from a filing.

@@ -455,5 +455,3 @@
 
 (defn facts-endpoint [cik]
   (str facts-url "/CIK" (pad-cik cik) ".json"))
-
-

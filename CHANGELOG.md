@@ -18,12 +18,12 @@ All notable changes to edgarjure are documented here.
 - A short section on the line or in the element of its heading was part of the title, and its text empty: `Unresolved Staff Comments. None`, `Legal Proceedings - Not applicable`, or the section of an 8-K. The title now ends where it should, and the rest is the `:text`; so are notes and pages in a cross-reference index (`Executive Compensation (Note 2)`, `Properties..... 12`).
 - The heading was repeated at the start of the `:text` when heading and section share an element.
 - When a note stands between an empty page header (`Item 1`) and the heading itself, the text begins after the heading (Microsoft's 10-K began with the note on forward-looking statements).
-- `[Reserved]` in the paragraph after `Item 6.` is the title. A title no longer begins with a dash (`Item 4. — Controls`) or has two words glued together at a `<br>`, and titles of earlier years, such as `Submission of Matters to a Vote of Security Holders`, are completed too.
+- `[Reserved]` in the paragraph after `Item 6.` is the title. Two words of a title are no longer glued together at a `<br>`, and titles of earlier years, such as `Submission of Matters to a Vote of Security Holders`, are completed too.
 - `e/items` returned nothing for filings that write a thin or other special space after `Item` (`Item&#8201;5.02`), among them recent 8-Ks of Microsoft, JPMorgan and Intel.
 - Characters written as Windows-1252 codes, such as `&#146;` for an apostrophe, came out as invisible control characters (U+0080 to U+009F) in `e/text`, `e/items` and, dashes excepted, `e/tables`. They are now the quotes, dashes, bullets and signs they stand for. About three in four HTML 10-Ks of 2009 have some.
 - `e/tables` gave a euro sign written that way a column of its own; it now joins its number, as `$` does.
 - Item titles that were blank or cut off are complete: the heading may be split over several elements (`<span>Item 1A.</span><span>Risk Factors.</span>`) or lines, in plain-text filings too, or follow an empty page header (`Item 1A`). The missing words were at the start of the `:text`, or lost. In 491 real filings this completes 891 of 8,009 titles; the items found are the same.
-- Item titles lose a dash written that way (`Item 1 &#151; Business`), and are no longer only that dash when the title is on the next line.
+- Item titles no longer begin with a dash (`Item 1 &#151; Business`, `Item 4. — Controls`), and are no longer only that dash when the title is on the next line.
 - Words with a tag inside were split (`<font>O</font>ur` was `O ur`), and punctuation after one was set apart (`first , best`). Raised numbers and fractions still keep a space, so `9<sup>5</sup>/<sub>8</sub>%` is `9 5/8%`.
 - HTML comments, such as page-break marks left by filing software, are no longer part of the text.
 - A few paragraphs next to malformed tables appeared at the end of the document, and so in the wrong item.

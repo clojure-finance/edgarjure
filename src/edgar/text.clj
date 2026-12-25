@@ -1,6 +1,7 @@
 (ns edgar.text
-  "Internal: the readable text of parsed HTML (hickory trees), used by
-   edgar.filing and edgar.extract. Not part of the public API.
+  "Internal: the readable text of filings, parsed HTML (hickory trees) or
+   plain text, used by edgar.filing, edgar.extract and edgar.tables. Not part
+   of the public API.
 
    Paragraphs and other block elements are set off by a blank line, <br> and
    table rows by a line break, table cells by a space. White space in the
@@ -27,6 +28,15 @@
   (if (re-find #"[\u0080-\u009F]" s)
     (str/replace s #"[\u0080-\u009F]" #(str (windows-1252 (- (int (first %)) 0x80))))
     s))
+
+(defn node-text
+  "All text of a hickory node as it is in the source, with ordinary spaces for
+   non-breaking ones; html-text gives it laid out for reading."
+  [node]
+  (cond
+    (string? node) (str/replace node "\u00A0" " ")
+    (map? node) (str/join (map node-text (:content node)))
+    :else ""))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Plain text

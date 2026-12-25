@@ -2,6 +2,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [edgar.extract :as extract]
             [edgar.filing]
+            [edgar.text :as text]
             [babashka.fs :as fs]
             [clojure.edn :as edn]
             [clojure.java.io :as io]
@@ -674,7 +675,7 @@
     (is (str/ends-with? (get-in items ["8" :text]) "Balance sheet."))))
 
 (deftest leading-text-test
-  (let [node-text @#'extract/node-text
+  (let [node-text text/node-text
         leading-text @#'extract/leading-text
         node {:tag :div :content ["\u00A0 Item" {:tag :b :content ["\u00A01. "]} nil
                                   {:tag :p :content ["Business  " {:tag :i :content ["and more"]}]}]}]
@@ -1025,7 +1026,7 @@ ITEM 7. MANAGEMENT'S DISCUSSION AND ANALYSIS
 Revenue increased 10% driven by volume growth.
 Operating income improved year over year.")
 
-(deftest extract-items-plain-text-fallback-test
+(deftest extract-items-plain-text-routing-test
   (testing "plain-text filing routes to extract-items-text, not HTML path"
     (let [result (with-redefs [edgar.filing/filing-html (fn [_] plain-text-filing-content)]
                    (extract/extract-items {:form "10-K"} :items #{"1" "1A" "7"}))]
@@ -1044,18 +1045,10 @@ Operating income improved year over year.")
             "item 1 body must not contain its own heading")
         (is (not (re-find #"(?i)ITEM\s+1A\b" (get-in result ["1A" :text])))
             "item 1A body must not contain its own heading"))))
-  (testing "nil html falls back to filing-text"
-    (let [result (with-redefs [edgar.filing/filing-html (fn [_] nil)
-                               edgar.filing/filing-text (fn [_] plain-text-filing-content)]
-                   (extract/extract-items {:form "10-K"} :items #{"1"}))]
-      (is (contains? result "1"))
-      (is (= :plain-text-regex (get-in result ["1" :method])))))
-  (testing "blank html falls back to filing-text"
-    (let [result (with-redefs [edgar.filing/filing-html (fn [_] "   ")
-                               edgar.filing/filing-text (fn [_] plain-text-filing-content)]
-                   (extract/extract-items {:form "10-K"} :items #{"1"}))]
-      (is (contains? result "1"))
-      (is (= :plain-text-regex (get-in result ["1" :method])))))
+  (testing "a filing without a primary document has no items"
+    (doseq [html [nil "   "]]
+      (is (= {} (with-redefs [edgar.filing/filing-html (fn [_] html)]
+                  (extract/extract-items {:form "10-K"} :items #{"1"}))))))
   (testing "HTML content is NOT routed to plain-text path"
     (let [result (with-redefs [edgar.filing/filing-html (fn [_] mock-filing-html)]
                    (extract/extract-items {:form "10-K"} :items #{"1A"}))]
