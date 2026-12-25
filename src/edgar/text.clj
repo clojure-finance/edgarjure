@@ -29,6 +29,62 @@
     s))
 
 ;;; ---------------------------------------------------------------------------
+;;; Plain text
+;;; ---------------------------------------------------------------------------
+
+(defn html-content?
+  "True when the string looks like an HTML document: it has a doctype,
+   <html> or <body> tag. A bare <table> is not enough — pre-2001 SGML
+   plain-text filings mark their tables with <TABLE> too."
+  [s]
+  (boolean (and s (re-find #"(?i)<(?:!DOCTYPE\s+html|html|body)\b" s))))
+
+(defn plain-content?
+  "True when the string is a plain-text filing: neither HTML, not even a part
+   of a page without the <html> tag, nor XML like that of forms 3, 4 and 5."
+  [s]
+  (not (or (html-content? s)
+           (re-find #"^\uFEFF?\s*<\?xml\b" s)
+           (re-find #"(?i)<(?:p|div|br|font|span|td|tr|b)(?:\s[^<>]*)?/?>" s))))
+
+(def ^:private sgml-tag
+  "The tags of plain-text filings: pages, tables with their columns and
+   notes, and the parts of a submission."
+  "</?(?:PAGE|TABLE|CAPTION|S|C|FN|F\\d{1,2}|TEXT|DOCUMENT|TYPE|SEQUENCE|FILENAME|DESCRIPTION|SEC-HEADER|SEC-DOCUMENT|IMS-HEADER|IMS-DOCUMENT)>")
+
+(defn plain-text
+  "The text of a plain-text filing without its SGML tags. Lines stay as they
+   are; those with nothing but tags are left out."
+  [s]
+  (-> s
+      decode-c1
+      (str/replace #"\r\n?" "\n")
+      (str/replace (re-pattern (str "(?im)^[ \\t]*(?:" sgml-tag "[ \\t]*)++(?:\\n|\\z)")) "")
+      (str/replace (re-pattern (str "(?i)" sgml-tag)) "")))
+
+(defn- sgml-tables
+  "The [start end] positions of the <TABLE> ... </TABLE> blocks of a
+   plain-text filing. A tag without its counterpart does not count."
+  [s]
+  (let [m (re-matcher #"(?i)<(/?)TABLE>" s)]
+    (loop [start nil, out []]
+      (cond
+        (not (.find m)) out
+        (= "" (.group m 1)) (recur (.start m) out)
+        start (recur nil (conj out [start (.end m)]))
+        :else (recur nil out)))))
+
+(defn remove-sgml-tables
+  "Leaves out the <TABLE> ... </TABLE> blocks of a plain text."
+  [s]
+  (let [spans (sgml-tables s)]
+    (if (empty? spans)
+      s
+      (str/join (map (fn [[_ from] [to _]] (subs s from to))
+                     (cons [0 0] spans)
+                     (concat spans [[(count s) nil]]))))))
+
+;;; ---------------------------------------------------------------------------
 ;;; Breaks between texts: 0 none, 1 space, 2 line break, 3 blank line
 ;;; ---------------------------------------------------------------------------
 
@@ -273,9 +329,10 @@
 
 (defn- continuation?
   "True for a paragraph that begins within a sentence: with a lower-case
-   word, not the mark of a list entry (\"a.\", \"o\") or a name (\"iPhone\")."
+   word, not the mark of a list entry (\"a.\", \"o\"), a name (\"iPhone\") or
+   \"page 21\"."
   [p]
-  (boolean (re-find #"^(?:a\s|[a-z][a-z-]+(?:[\s,.;:)’']|$))" p)))
+  (boolean (re-find #"^(?!page\s+\S+$)(?:a\s|[a-z][a-z-]+(?:[\s,.;:)’']|$))" p)))
 
 (defn- page-mark?
   "True for a paragraph that shows a page break: a page number (\"21\",
@@ -284,17 +341,40 @@
   [p]
   (boolean (or (re-matches #"(?i)(?:page\s*)?[-–—\s]*(?:[A-Z]{1,3}\s?[-–—]\s?)?\d{1,3}[-–—\s]*" p)
                (re-find #"(?i)(?:\||\bpage)\s*(?:[A-Z]{1,3}-)?\d{1,3}$" p)
+               (re-find #"(?i)^\d{1,3}\s.*\bform 10-[KQ]\b|\bform 10-[KQ]\b.*\s\d{1,3}$" p)
                (re-find #"(?i)\btable of contents\b" p))))
 
+(defn- stops-short?
+  "True for a paragraph that ends in a word that ends no sentence: \"of the\"."
+  [p]
+  (boolean (re-find #"\s(?:the|an?|of|and|or|to|for|with|in|on|at|by|from|as|into|than|that|which|under|between|our|its|their|this|these|is|are|was|were|be|been|has|have|had|will|may|not)$"
+                    ;; only the end: a paragraph put together from many can be long
+                    (subs p (max 0 (- (count p) 10))))))
+
+(defn- prose?
+  "True for a paragraph in sentences, one that can go on with a name or an
+   amount: no title, table row or list entry."
+  [p]
+  (boolean (and (>= (count p) 60)
+                (not (str/includes? p "\n"))
+                (re-find #"^[A-Z0-9$“\"]" p)
+                (not (re-find #"^(?:\w{1,3}[.)]\s|\d+\.\d+\s+[A-Z]|(?i:item|part|note)\s+[\dIVX]|The accompanying notes\b)" p))
+                (< 5 (count (re-seq #"(?<=\s)[a-z]{2,}" p))))))
+
 (defn- page-break
-  "The number of paragraphs at the start of ps that make up a page break
-   within a sentence: a few short ones, a page mark among them, followed by
-   the rest of the sentence. nil if there is none."
-  [ps]
-  (let [between (take-while #(and (<= (count %) 120) (not (continuation? %))) (take 8 ps))
+  "The number of paragraphs at the start of ps that stand between p, which
+   stops within a sentence, and the rest of the sentence: a few short ones, a
+   page mark among them, or none when some filing software made a paragraph
+   of every page or line. nil if the rest is not found. It begins in lower
+   case, or with a name or an amount after a word such as \"the\"."
+  [p ps]
+  (let [goes-on? (if (stops-short? p) (some-fn continuation? prose?) continuation?)
+        between (take-while #(and (<= (count %) 120) (not (goes-on? %))) (take 8 ps))
         n (count between)]
-    (when (and (some page-mark? between)
-               (some-> (first (drop n ps)) continuation?))
+    (when (and (if (zero? n)
+                 (Character/isLowerCase ^char (last p))
+                 (some page-mark? between))
+               (some-> (first (drop n ps)) goes-on?))
       n)))
 
 (def ^:private abbreviations
@@ -316,13 +396,16 @@
 
 (defn- rejoin-pages
   "text with the sentences that run over a page break in one piece. What was
-   between the two halves follows the sentence."
+   between the two halves follows the sentence; when nothing was, the two
+   paragraphs are one."
   [text]
   (loop [out [], moved [], [p & more] (str/split text #"\n\n" -1)]
     (if (nil? p)
       (str/join "\n\n" out)
-      (if-let [n (when (unfinished? p) (page-break more))]
-        (let [[sentence others] (split-sentence (nth more n))
+      (if-let [n (when (unfinished? p) (page-break p more))]
+        (let [[sentence others] (if (and (zero? n) (empty? moved))
+                                  [(nth more n) nil]
+                                  (split-sentence (nth more n)))
               whole (str p " " sentence)
               moved (into moved (take n more))
               later (drop (inc n) more)]

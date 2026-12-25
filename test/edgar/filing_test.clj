@@ -552,3 +552,11 @@
     (let [f {:cik "0001652044" :accessionNumber "0001652044-26-000026"}]
       (is (= "https://www.sec.gov/Archives/edgar/data/1652044/000165204426000026/goog-20260304.htm"
              (filing/filing-doc-url f "goog-20260304.htm"))))))
+
+(deftest filing-text-plain-test
+  (testing "a plain-text filing keeps its lines"
+    (with-redefs [edgar.filing/filing-html (fn [_] "<PAGE>\nITEM 1.  BUSINESS\n\nWidgets & more.\n")]
+      (is (= "ITEM 1.  BUSINESS\n\nWidgets & more.\n" (filing/filing-text {})))))
+  (testing "XML is stripped of its markup"
+    (with-redefs [edgar.filing/filing-html (fn [_] "<?xml version=\"1.0\"?><a><b>10</b></a>")]
+      (is (= "10" (filing/filing-text {}))))))

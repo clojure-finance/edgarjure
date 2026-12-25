@@ -248,7 +248,7 @@ Every map these functions return works directly with `e/html`, `e/text`, `e/item
 
 ;; Raw content
 (e/html f)                        ; full HTML of the primary document
-(e/text f)                        ; plain text: a blank line between paragraphs, a line per table row
+(e/text f)                        ; plain text: a blank line between paragraphs, a line per table row (plain-text filings: their own lines)
 
 ;; Extract individual sections by item number
 ;; Item 7 = "Management's Discussion and Analysis" (MD&A)
@@ -305,7 +305,7 @@ Every map these functions return works directly with `e/html`, `e/text`, `e/item
 
 `e/tables` skips layout tables and turns each data table into a dataset: column names come from the header row with sub-header rows folded in (period dates, years, units — e.g. `"Three Months Ended September 30, 2026"` or `"2025 Amount (in millions)"`), colspan grids collapse to one column per sub-column (a header spanning two years, or an amount + "% of revenues" pair per year, splits into one column each), `$`/`%`/`)` fragment cells merge into their number, parentheses become negatives, and `—`/`-` placeholders read as nil so the column stays numeric. On iXBRL filings (roughly 2019 onward) the filer's own tagging also lands in column metadata: a numeric column whose cells all carry the same unit and scale gets `{:unit :scale}` — `(meta (ds/column d "Three Months Ended September 30, 2026"))` ⇒ `{:unit "USD" :scale 6 …}` means USD in millions (the displayed value × 10^scale; `"pure"` with `:scale -2` is a percentage, `"shares"` with `:scale 6` share counts in millions). Units spell like `e/facts` units (`"USD"`, `"shares"`, `"USD/shares"`); a column that mixes units — an income statement whose columns hold both totals and per-share lines — carries none rather than a wrong one. Most filings number their exhibits, so `e/exhibit` wants the full type (`"EX-21.1"`, not `"EX-21"`) — list them with `e/exhibits`.
 
-Pre-2001 plain-text filings are parsed line by line (item headings such as `ITEM 7. MANAGEMENT'S DISCUSSION ...`), with the same `:only` filtering; when the index lists only the complete submission text file, that file serves as the primary document. Older variants (10-K405, 10-KT, 10-KSB, 10-QSB, 10-QT) and amendments use the item list of their base form (10-KSB: MD&A is Item 6). Known limitations: PART headings are not section boundaries, so the last Part I item of a 10-K ends with the "PART II" heading text; 8-K item titles come back empty when a filing puts the title in a separate HTML element from the "Item 2.02" label.
+Pre-2001 plain-text filings are parsed line by line (item headings such as `ITEM 7. MANAGEMENT'S DISCUSSION ...`), with the same `:only` filtering; when the index lists only the complete submission text file, that file serves as the primary document. Older variants (10-K405, 10-KT, 10-KSB, 10-QSB, 10-QT) and amendments use the item list of their base form (10-KSB: MD&A is Item 6). `:remove-tables?` leaves out their `<TABLE>` blocks. Known limitations: filings that do not write "Item" in their headings give no items or only the entries of their index; page headers and page numbers stay in the text.
 
 ### XBRL Facts and Concept Discovery
 
@@ -630,7 +630,7 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (324 tests, 1842 assertions, no network)
+# Run offline unit tests (331 tests, 1868 assertions, no network)
 clj -M:test
 
 # Run live integration tests (36 tests, 186 assertions; manual only, requires network)

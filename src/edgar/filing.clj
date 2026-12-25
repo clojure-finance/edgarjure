@@ -115,10 +115,13 @@
   "Fetch the primary document of a filing as plain text (HTML stripped).
    Paragraphs and other block elements are separated by a blank line, <br>
    and table rows by a line break, table cells by a space. Scripts, styles
-   and comments are left out."
+   and comments are left out. A plain-text filing keeps its lines, without
+   the SGML tags."
   [filing]
   (when-let [html (filing-html filing)]
-    (text/html-text (hickory/as-hickory (hickory/parse html)))))
+    (if (text/plain-content? html)
+      (text/plain-text html)
+      (text/html-text (hickory/as-hickory (hickory/parse html))))))
 
 (defn filing-document
   "Fetch a specific named document from a filing as a string."

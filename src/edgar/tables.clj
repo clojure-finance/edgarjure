@@ -20,17 +20,6 @@
             [clojure.string :as str]))
 
 ;;; ---------------------------------------------------------------------------
-;;; HTML detection (shared with edgar.extract)
-;;; ---------------------------------------------------------------------------
-
-(defn html-content?
-  "True when the string looks like an HTML document: it has a doctype,
-   <html> or <body> tag. A bare <table> is not enough — pre-2001 SGML
-   plain-text filings mark their tables with <TABLE> too."
-  [s]
-  (boolean (and s (re-find #"(?i)<(?:!DOCTYPE\s+html|html|body)\b" s))))
-
-;;; ---------------------------------------------------------------------------
 ;;; Text extraction from hickory nodes
 ;;; ---------------------------------------------------------------------------
 
@@ -619,7 +608,7 @@
      (tables/extract-tables f :n 2)"
   [filing & {:keys [n min-rows min-cols] :or {min-rows 2 min-cols 2}}]
   (let [html-str (filing/filing-html filing)]
-    (if-not (html-content? html-str)
+    (if-not (text/html-content? html-str)
       (if n nil [])
       (let [hick (parse-html html-str)
             table-nodes (sel/select (sel/tag :table) hick)

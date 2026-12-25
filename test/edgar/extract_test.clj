@@ -393,6 +393,8 @@
                  (extract/extract-items {:form form} (dissoc opts :form)))
                (juxt :title :text)))
 
+(def ^:private ids-of (comp set keys items-of))
+
 (defn- html [& parts] (str "<html><body>" (str/join "\n" parts) "</body></html>"))
 
 (deftest remove-tables-test
@@ -561,8 +563,8 @@
             "9A" ["Controls and Procedures." "See \"Controls\" at Page 106."]}
            (items-of (html "<div><span>Item 1B.</span> <span>Unresolved Staff Comments. None</span></div>"
                            "<div><span>Item 9A.</span> <span>Controls and Procedures. See \"Controls\" at Page 106.</span></div>")))))
-  (testing "a page header, then a PART heading or a note before the heading itself"
-    (is (= {"1" ["BUSINESS" "Note\n\nThis report has estimates.\n\nITEM 1. BUSINESS\n\nWidgets.\n\nPART II"]
+  (testing "a page header, then a PART heading or a note before the heading itself: the text begins after the heading"
+    (is (= {"1" ["BUSINESS" "Widgets."]
             "5" ["MARKET FOR COMMON EQUITY" "None."]}
            (items-of (html "<p>PART I</p><p>Item 1</p><p>Note</p><p>This report has estimates.</p><p>ITEM 1. BUSINESS</p><p>Widgets.</p>"
                            "<p>PART II</p><p>Item 5</p><p>PART II</p><p><span>ITEM 5. MARKET FOR</span> <span>COMMON EQUITY</span></p><p>None.</p>")))))
@@ -576,6 +578,83 @@
             "9" ["Changes in and Disagreements with Accountants on Accounting and Financial Disclosure." "None."]}
            (items-of (str "ITEM 7.\n     MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND\n     RESULTS OF OPERATIONS\n\nSales grew.\n\n"
                           "Item 9. Changes in and Disagreements with Accountants on Accounting and\n        Financial Disclosure.\n\nNone.\n"))))))
+
+(deftest mentions-within-a-sentence-test
+  (testing "an item or part named in an element of its own within a sentence is no heading"
+    (is (= {"1" ["Business" "Widgets, see Item 1A. Risk Factors for more."]
+            "1A" ["Risk Factors" "The market may fall, as said in Item 1. Business."]}
+           (items-of (html "<p>Item 1. Business</p><p>Widgets, see <span>Item 1A. Risk Factors</span> for more.</p>"
+                           "<p>Item 1A. Risk Factors</p><p>The market may fall, as said in <span>Item 1</span><span>. Business.</span></p>"))))
+    (is (= {"I-3" ["Market Risk" "See Part II, Item 1A."] "I-4" ["Controls and Procedures" "Effective."]}
+           (items-of (html "<p>PART I</p><p>Item 3. Market Risk</p><p>See <span>Part II, Item 1A.</span></p>"
+                           "<p>Item 4. Controls and Procedures</p><p>Effective.</p>")
+                     :form "10-Q"))))
+  (testing "a PART heading, a bullet or a cell before the heading"
+    (is (= #{"1" "2" "3"}
+           (ids-of (html "<p><span>PART I </span><span>Item 1. Business</span></p><p>Widgets.</p>"
+                         "<p><span>•</span> <span>Item 2. Properties</span></p><p>None.</p>"
+                         "<table><tr><td>A</td><td><span>Item 3. Legal Proceedings</span></td></tr></table><p>None.</p>"))))))
+
+(deftest item-numbers-test
+  (testing "a longer number is no item"
+    (is (= {"11" ["Executive Compensation" "Omitted.\n\nItem 1119 of Regulation AB, Affiliations\n\nNone.\n\nItem 405 of Regulation S-K\n\nNone."]}
+           (items-of (html "<p>Item 11. Executive Compensation</p><p>Omitted.</p><p>Item 1119 of Regulation AB, Affiliations</p><p>None.</p>"
+                           "<p>Item 405 of Regulation S-K</p><p>None.</p>")))))
+  (testing "a number split over two elements"
+    (is (= {"1" ["Business" "Widgets."] "16" ["Form 10-K Summary." "None."]}
+           (items-of (html "<p>Item 1. Business</p><p>Widgets.</p><p><span>Item 1</span><span>6. Form 10-K Summary.</span></p><p>None.</p>"))))))
+
+(deftest short-sections-test
+  (testing "a section on the line of its heading"
+    (is (= {"1B" ["Unresolved Staff Comments" "None"]
+            "3" ["Legal Proceedings" "Not applicable."]
+            "4" ["Mine Safety Disclosures" "N/A"]
+            "10" ["Directors, Executive Officers and Corporate Governance" "(Note 2)"]
+            "11" ["Executive Compensation" "Pages 12-15"]}
+           (items-of (html "<p>Item 1B. Unresolved Staff Comments — None</p><p>Item 3. Legal Proceedings Not applicable.</p>"
+                           "<p>Item 4. Mine Safety Disclosures N/A</p><p>Item 10. Directors, Executive Officers and Corporate Governance (Note 2)</p>"
+                           "<p>Item 11. Executive Compensation Pages 12-15</p>"))))
+    (is (= {"6" ["SELECTED FINANCIAL DATA" "Not applicable."] "8" ["Financial Statements" "FS-1"]}
+           (items-of "Item 6.  SELECTED FINANCIAL DATA Not applicable.\nItem 8.  Financial Statements......... FS-1\n"))))
+  (testing "a section in the element of its heading"
+    (let [release "On December 15, 2026, Widgets Inc. issued a press release that provided its guidance for the full year 2027."]
+      (is (= {"7.01" ["Regulation FD Disclosure." release]
+              "9.01" ["Financial Statements and Exhibits." "(d) Exhibits\n\nExhibit 99.1 Press Release"]}
+             (items-of (html "<div><div>Item 7.01. Regulation FD Disclosure.</div><div>" release "</div></div>"
+                             "<div><div>Item 9.01. Financial Statements and Exhibits.</div><div>(d) Exhibits</div><div>Exhibit 99.1 Press Release</div></div>")
+                       :form "8-K")))
+      (testing "also when it is long"
+        (is (= {"7.01" ["Regulation FD Disclosure" (str release " " release)]}
+               (items-of (html "<div>Item 7.01 Regulation FD Disclosure<br><br>" release " " release "</div>") :form "8-K"))))))
+  (testing "a title that is long, reserved or of earlier years"
+    (is (= {"4" ["Submission of Matters to a Vote of Security Holders" "None."]
+            "5" ["MARKET FOR REGISTRANT'S COMMON EQUITY, RELATED STOCKHOLDER MATTERS" "None."]
+            "6" ["[Reserved]" ""]
+            "9A" ["Controls and Procedures" "Effective."]}
+           (items-of (html "<p>Item 4.</p><p>Submission of Matters to a Vote of Security Holders</p><p>None.</p>"
+                           "<p>Item 5. MARKET FOR REGISTRANT'S COMMON EQUITY,<br>RELATED STOCKHOLDER MATTERS</p><p>None.</p>"
+                           "<p>Item 6.</p><p>[Reserved]</p><p>Item 9A. — Controls and Procedures</p><p>Effective.</p>"))))))
+
+(deftest part-headings-test
+  (testing "the heading of the next part is not the end of an item"
+    (is (= {"4" ["Mine Safety Disclosures" "None.\n\n21"] "5" ["Market for Common Equity" "NYSE."]}
+           (items-of (html "<p>Item 4. Mine Safety Disclosures</p><p>None.</p><p>21</p><p>PART II</p>"
+                           "<p>Item 5. Market for Common Equity</p><p>NYSE.</p>"))
+           (items-of (str "ITEM 4. Mine Safety Disclosures\n\nNone.\n\n21\n\n            PART II\n            -------\n\n"
+                          "ITEM 5. Market for Common Equity\n\nNYSE.\n"))))
+    (is (= {"I-4" ["Controls and Procedures" "Effective."] "II-1" ["Legal Proceedings" "None."]}
+           (items-of (html "<p>PART I</p><p>Item 4. Controls and Procedures</p><p>Effective.</p><p>PART II - OTHER INFORMATION</p>"
+                           "<p>Item 1. Legal Proceedings</p><p>None.</p>")
+                     :form "10-Q"))))
+  (testing "a sentence that ends with a part stays whole"
+    (is (= {"10" ["Directors" "The information on directors is incorporated by reference into\nPart III."] "11" ["Executive Compensation" "None."]}
+           (items-of "ITEM 10. Directors\n\nThe information on directors is incorporated by reference into\nPart III.\n\nITEM 11. Executive Compensation\n\nNone.\n")))))
+
+(deftest remove-tables-plain-text-test
+  (let [filing (str "ITEM 1. BUSINESS\n\nWidgets.\n<TABLE>\n<S>   <C>\nSales  10\n</TABLE>\nMore widgets.\n\nITEM 2. PROPERTIES\n\nNone.\n")]
+    (is (= {"1" ["BUSINESS" "Widgets.\n\nMore widgets."] "2" ["PROPERTIES" "None."]}
+           (items-of filing :remove-tables? true)))
+    (is (str/includes? (second ((items-of filing) "1")) "Sales  10"))))
 
 (deftest repeated-headings-plain-text-test
   (let [text (str "ITEM 1. BUSINESS\nWe make widgets.\n\n<PAGE>\nITEM 1. BUSINESS (Continued)\n"

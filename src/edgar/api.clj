@@ -339,7 +339,8 @@
 (defn text
   "Fetch the primary document of a filing as plain text (markup stripped;
    scripts, styles and comments dropped). Paragraphs are separated by a
-   blank line, table rows by a line break and table cells by a space."
+   blank line, table rows by a line break and table cells by a space. A
+   plain-text filing keeps its own lines, without the SGML tags."
   [filing-map]
   (schema/validate! schema/FilingMapArgs {:filing-map filing-map})
   (filing/filing-text filing-map))
@@ -351,7 +352,7 @@
    filings keep their own lines.
    Options:
      :only           - set of item ids to extract e.g. #{\"7\" \"1A\"} (default all)
-     :remove-tables? - drop every <table> before extraction (default false)
+     :remove-tables? - leave the text of tables out (default false)
    10-Q ids carry their part: \"I-1\"..\"I-4\", \"II-1\"..\"II-6\" (\"I-2\" is MD&A);
    ids are normalized, so \"i 2\" also works."
   [filing-map & {:keys [only remove-tables?] :or {remove-tables? false}}]

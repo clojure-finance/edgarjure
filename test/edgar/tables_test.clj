@@ -322,19 +322,6 @@
     (is (not-any? f ["" "n/a" "-5" "2025 – 2062"]))))
 
 ;;; ---------------------------------------------------------------------------
-;;; html-content?
-;;; ---------------------------------------------------------------------------
-
-(deftest html-content-test
-  (is (tables/html-content? "<!DOCTYPE html><html><body></body></html>"))
-  (is (tables/html-content? "<HTML><BODY>x</BODY></HTML>"))
-  (is (tables/html-content? "<body><table></table></body>"))
-  (testing "SGML plain-text filings carry <TABLE> tags but are not HTML"
-    (is (not (tables/html-content? "<TABLE>\n<CAPTION>\nITEM 1. BUSINESS"))))
-  (is (not (tables/html-content? "ITEM 1. Business")))
-  (is (not (tables/html-content? nil))))
-
-;;; ---------------------------------------------------------------------------
 ;;; extract-table — private fn, using inline HTML
 ;;; ---------------------------------------------------------------------------
 

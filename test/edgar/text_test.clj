@@ -121,11 +121,23 @@
     (testing "two page breaks in a row of paragraphs"
       (is (= (lines (str a " points.") "21" (str a " points.") "22")
              (ps a "21" (str "points. " a) "22" "points."))))
+    (testing "a paragraph for every line or page, without a page number"
+      (is (= (lines (str a " points in 2008. Yields fell.") "Next.")
+             (ps a "points in 2008. Yields fell." "Next."))))
+    (testing "after a word that ends no sentence, it may go on with a name or an amount"
+      (let [a (str a " points at the")
+            b "Company and at the banks that it acquired in the course of the year before that one."]
+        (is (= (lines (str a " " b) "21" "WIDGETS INC.")
+               (ps a "21" "WIDGETS INC." b)))
+        (is (= (lines a "21" "WIDGETS INC." "NOTES TO THE CONSOLIDATED FINANCIAL STATEMENTS")
+               (ps a "21" "WIDGETS INC." "NOTES TO THE CONSOLIDATED FINANCIAL STATEMENTS")))
+        (is (= (lines a "21" (str "10.4 " b))
+               (ps a "21" (str "10.4 " b))))))
     (testing "everything else stays where it is"
       (doseq [parts [[(str a " points.") "21" "Table of Contents" "Yields were 190 basis points."]
                      [a "21" "Yields were 190 basis points."]
                      [a "Overview" "points in 2008."]
-                     [a "points in 2008."]
+                     [a "page 21"]
                      ["Loans and" "21" "leases"]
                      [(str a " points; and") "21" "lower rates."]
                      [a "21" "a. First."]
@@ -135,6 +147,28 @@
       (let [table (str "<table>" (str/join (repeat 5 "<tr><td>Debt obligations</td><td>1,149</td></tr>")) "</table>")]
         (is (str/ends-with? (text-of table "<p>21</p><p>percentage of sales</p>")
                             "Debt obligations 1,149\n\n21\n\npercentage of sales"))))))
+
+(deftest html-content-test
+  (is (text/html-content? "<!DOCTYPE html><html><body></body></html>"))
+  (is (text/html-content? "<HTML><BODY>x</BODY></HTML>"))
+  (is (text/html-content? "<body><table></table></body>"))
+  (testing "SGML plain-text filings carry <TABLE> tags but are not HTML"
+    (is (not (text/html-content? "<TABLE>\n<CAPTION>\nITEM 1. BUSINESS"))))
+  (is (not (text/html-content? "ITEM 1. Business")))
+  (is (not (text/html-content? nil))))
+
+(deftest plain-text-test
+  (testing "neither HTML, with or without an <html> tag, nor XML"
+    (is (text/plain-content? "<PAGE>\n<TABLE>\n<S> <C>\nSales 10\n</TABLE>"))
+    (is (not-any? text/plain-content? ["<html><body>x</body></html>" "<P ALIGN=left>One.</P>" "one<br>two"
+                                       "<?xml version=\"1.0\"?><ownershipDocument/>"])))
+  (testing "SGML tags are left out, lines and other text in angle brackets stay"
+    (is (= "ITEM 1. BUSINESS\n\nWidgets.\n 10\nSales   <5%>   10\n"
+           (text/plain-text "ITEM 1. BUSINESS\r\n\r\nWidgets.\r\n<PAGE> 10\r\n<TABLE>\r\n<S>   <C>\r\nSales   <5%>   10\r\n</TABLE>\r\n"))))
+  (testing "tables are left out as blocks; a tag alone does not count"
+    (is (= "One.\n\nTwo.\n\nThree. <TABLE> Four."
+           (text/remove-sgml-tables "One.\n<TABLE>\n1 2\n</TABLE>\nTwo.\n<table>3</table>\nThree. <TABLE> Four.")))
+    (is (= "</TABLE> One." (text/remove-sgml-tables "</TABLE> One.")))))
 
 (deftest pieces-test
   (testing "one entry per node, in document order"
