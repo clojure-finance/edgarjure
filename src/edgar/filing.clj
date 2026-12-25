@@ -1,5 +1,6 @@
 (ns edgar.filing
   (:require [edgar.core :as core]
+            [edgar.text :as text]
             [clojure.string :as str]
             [hickory.core :as hickory]
             [hickory.select :as sel]
@@ -17,17 +18,13 @@
   (core/archive-url cik accessionNumber (str accessionNumber "-index.html")))
 
 (defn- node-text
-  "Recursively extract all text from a hickory node, skipping the subtrees
-   of tags in the excluded set. Normalizes non-breaking spaces (\\u00A0) to
-   regular spaces."
-  ([node] (node-text #{} node))
-  ([excluded node]
-   (cond
-     (string? node) (str/replace node "\u00A0" " ")
-     (map? node) (if (excluded (:tag node))
-                   ""
-                   (str/join "" (map #(node-text excluded %) (:content node))))
-     :else "")))
+  "Recursively extract all text from a hickory node. Normalizes non-breaking
+   spaces (\\u00A0) to regular spaces."
+  [node]
+  (cond
+    (string? node) (str/replace node "\u00A0" " ")
+    (map? node) (str/join "" (map node-text (:content node)))
+    :else ""))
 
 (defn- parse-filing-index-html
   "Parse an HTML filing index page into
@@ -116,12 +113,12 @@
 
 (defn filing-text
   "Fetch the primary document of a filing as plain text (HTML stripped).
-   Script and style elements and their subtree content are excluded."
+   Paragraphs and other block elements are separated by a blank line, <br>
+   and table rows by a line break, table cells by a space. Scripts, styles
+   and comments are left out."
   [filing]
   (when-let [html (filing-html filing)]
-    (-> (node-text #{:script :style} (hickory/as-hickory (hickory/parse html)))
-        (str/replace #"\s+" " ")
-        str/trim)))
+    (text/html-text (hickory/as-hickory (hickory/parse html)))))
 
 (defn filing-document
   "Fetch a specific named document from a filing as a string."

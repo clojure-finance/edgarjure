@@ -267,15 +267,6 @@
         (is (str/includes? (get bm "I-1") "Financial"))
         (is (str/includes? (get bm "II-1A") "Risk"))))))
 
-(deftest text-from-node-slice-test
-  (let [f #'edgar.extract/text-from-node-slice]
-    (testing "extracts non-blank strings from a mixed node sequence"
-      (is (= "hello world" (f ["hello" "world"]))))
-    (testing "blank strings are ignored"
-      (is (= "hello" (f ["hello" "   " ""]))))
-    (testing "empty seq returns empty string"
-      (is (= "" (f []))))))
-
 (deftest extract-items-html-test
   (let [f #'edgar.extract/extract-items-html
         tree (-> simple-html hickory/parse hickory/as-hickory)
@@ -408,10 +399,10 @@
   (let [body (str/replace html-with-tables "<p>Some text before.</p>"
                           "<p>Item 1. Business</p><p>Some text before.</p>")]
     (testing "tables are part of the text by default"
-      (is (= {"1" ["Business" "Some text before. Revenue 1000 Some text after. Costs 800"]}
+      (is (= {"1" ["Business" "Some text before.\n\nRevenue 1000\n\nSome text after.\n\nCosts 800"]}
              (items-of body))))
     (testing "and left out with :remove-tables? true"
-      (is (= {"1" ["Business" "Some text before. Some text after."]}
+      (is (= {"1" ["Business" "Some text before.\n\nSome text after."]}
              (items-of body :remove-tables? true))))))
 
 ;; A heading set as a layout table, as in many filings of the 2000s.
@@ -445,7 +436,7 @@
               "2" ["Properties" "Two plants."]}
              (items-of body :remove-tables? true))))
     (testing "the same items without :remove-tables?, plus the one only the contents name"
-      (is (= {"1" ["BUSINESS" "We make widgets. Net sales 1,234"]
+      (is (= {"1" ["BUSINESS" "We make widgets.\n\nNet sales 1,234"]
               "1A" ["RISK FACTORS" "Widgets may break."]
               "2" ["Properties" "Two plants."]}
              (dissoc (items-of body) "3")))))
@@ -533,7 +524,7 @@
     (testing "within the item it names it is part of the text"
       (is (= {"1" ["Business" "We make widgets."]
               "8" ["Financial Statements and Supplementary Data"
-                   "Index. Item 1. Consolidated Financial Statements Balance sheet."]}
+                   "Index.\n\nItem 1. Consolidated Financial Statements\n\nBalance sheet."]}
              (items-of (body foreign)))))
     (testing "after another item it ends that item"
       (is (= {"1" ["Business" "We make widgets."]

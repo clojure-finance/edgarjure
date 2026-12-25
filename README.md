@@ -248,7 +248,7 @@ Every map these functions return works directly with `e/html`, `e/text`, `e/item
 
 ;; Raw content
 (e/html f)                        ; full HTML of the primary document
-(e/text f)                        ; plain text (HTML stripped)
+(e/text f)                        ; plain text: a blank line between paragraphs, a line per table row
 
 ;; Extract individual sections by item number
 ;; Item 7 = "Management's Discussion and Analysis" (MD&A)
@@ -598,6 +598,7 @@ Part of the gain comes from first-reported values: Compustat keeps what the fisc
 | `edgar.forms.form13f` | 13F-HR parser (institutional holdings, XML era 2013 Q2+) |
 | `edgar.forms.schedule13` | Schedule 13D/13G parser (>5% beneficial ownership, XML era Dec 2024+) |
 | `edgar.forms.xml` | Shared XML helpers for the form parsers (namespace-prefix-tolerant tag matching; external entities disabled) |
+| `edgar.text` | Internal: readable text of parsed HTML, for `e/text` and `e/items` — not a public API |
 | `edgar.util` | Internal helpers (date parsing, period windows, restatement dedup) — not a public API |
 
 ## Conventions
@@ -629,7 +630,7 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (314 tests, 1772 assertions, no network)
+# Run offline unit tests (321 tests, 1807 assertions, no network)
 clj -M:test
 
 # Run live integration tests (36 tests, 186 assertions; manual only, requires network)

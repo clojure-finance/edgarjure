@@ -4,6 +4,18 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+### Changed
+- The text of HTML filings keeps its paragraphs, in `e/text` and in the `:text` of `e/items` and `e/item`: a blank line between paragraphs, headings, list entries and other block elements, a line break for `<br>` and between table rows, a space between table cells. White space in the source counts as one space, except in `<pre>`, and non-breaking spaces are ordinary ones. Before, `e/items` put a single space between any two pieces of text and kept blank lines of the source, and `e/text` was one line in which neighbouring paragraphs could stick together. Code that relies on the old white space needs a look. In a check on 532 real filings (10-K and 10-Q, 1996 to 2009) every item has the same text as before, apart from white space and the fixes below. Plain-text filings are unchanged.
+- jsoup, the HTML parser under hickory, is now 1.18.3 instead of 1.9.2 of 2016.
+
+### Fixed
+- Characters written as Windows-1252 codes, such as `&#146;` for an apostrophe, came out as invisible control characters (U+0080 to U+009F) in `e/text`, `e/items` and, dashes excepted, `e/tables`. They are now the quotes, dashes, bullets and signs they stand for. About three in four HTML 10-Ks of 2009 have some.
+- `e/tables` gave a euro sign written that way a column of its own; it now joins its number, as `$` does.
+- Item titles lose a dash written that way (`Item 1 &#151; Business`), and are no longer only that dash when the title is on the next line.
+- Words with a tag inside were split (`<font>O</font>ur` was `O ur`), and punctuation after one was set apart (`first , best`). Raised numbers still keep a space, so `9<sup>5</sup>/<sub>8</sub>%` is `9 5/8%`.
+- HTML comments, such as page-break marks left by filing software, are no longer part of the text.
+- A few paragraphs next to malformed tables appeared at the end of the document, and so in the wrong item.
+
 ## [0.5.7] — 2026-12-25
 
 ### Fixed

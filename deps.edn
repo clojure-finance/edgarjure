@@ -9,6 +9,8 @@
 
         ;; HTML parsing
         hickory/hickory {:mvn/version "0.7.1"}
+        ;; hickory's own jsoup (1.9.2) reads &#146; as a control character, not ’
+        org.jsoup/jsoup {:mvn/version "1.18.3"}
 
         ;; Rate limiting
         com.bucket4j/bucket4j-core {:mvn/version "8.10.1"}

@@ -338,7 +338,8 @@
 
 (defn text
   "Fetch the primary document of a filing as plain text (markup stripped;
-   script and style content dropped)."
+   scripts, styles and comments dropped). Paragraphs are separated by a
+   blank line, table rows by a line break and table cells by a space."
   [filing-map]
   (schema/validate! schema/FilingMapArgs {:filing-map filing-map})
   (filing/filing-text filing-map))
@@ -346,6 +347,8 @@
 (defn items
   "Extract item sections from a filing.
    Returns a map of item-id → {:title \"...\" :text \"...\" :method ...}.
+   The :text of an HTML filing is laid out like that of e/text; plain-text
+   filings keep their own lines.
    Options:
      :only           - set of item ids to extract e.g. #{\"7\" \"1A\"} (default all)
      :remove-tables? - drop every <table> before extraction (default false)

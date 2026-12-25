@@ -1,0 +1,108 @@
+(ns edgar.text-test
+  (:require [clojure.string :as str]
+            [clojure.test :refer [deftest is testing]]
+            [edgar.text :as text]
+            [hickory.core :as hickory]))
+
+(defn- parse [html] (hickory/as-hickory (hickory/parse html)))
+
+(defn- text-of [& html] (text/html-text (parse (str/join html))))
+
+(deftest paragraphs-test
+  (testing "block elements are set off by a blank line"
+    (is (= "Overview\n\nWe make widgets.\n\nWe sell them."
+           (text-of "<h2>Overview</h2><p>We make widgets.</p><div>We sell them.</div>")
+           (text-of "<div><div><b>Overview</b></div>\n\n<div><p>We make widgets.</p></div></div>We sell them.")))
+    (is (= "First.\n\nSecond." (text-of "<ul><li>First.</li><li>Second.</li></ul>"))))
+  (testing "text after the end of a block is a paragraph of its own"
+    (is (= "One.\n\nTwo." (text-of "<div><p>One.</p>Two.</div>"))))
+  (testing "blank paragraphs add nothing"
+    (is (= "One.\n\nTwo." (text-of "<p>One.</p><p>&nbsp;</p><p></p><p>Two.</p>"))))
+  (testing "a <br> is a line break, two in a row are a blank line"
+    (is (= "One\ntwo" (text-of "<p>One<br>two</p>")))
+    (is (= "One.\n\nTwo." (text-of "<p>One.<br>&nbsp;<br>\nTwo.</p>"))))
+  (testing "a div set as inline does not break the sentence"
+    (is (= "We sell widgets." (text-of "<div>We <div style=\"DISPLAY: inline\">sell</div> widgets.</div>")
+           (text-of "<div>We <div style=\"display:inline; color:red\">sell</div> widgets.</div>"))))
+  (testing "but an inline-block one does"
+    (is (= "One\n\ntwo" (text-of "<div>One<div style=\"display:inline-block\">two</div></div>")))))
+
+(deftest white-space-test
+  (testing "white space in the source is a single space, blank lines included"
+    (is (= "For sales, we make estimates."
+           (text-of "<p>For sales,\n\n  we&nbsp;&nbsp;make\r\n\r\nestimates.</p>"))))
+  (testing "but <pre> keeps its lines and columns"
+    (is (= "Before.\n\nSales    100\nCosts     80\n\nNet       20\n\nAfter."
+           (text-of "<p>Before.</p><pre>\nSales    100\nCosts     80\r\n\r\n<b>Net</b>       20\n</pre><p>After.</p>"))))
+  (testing "nothing but white space is no text"
+    (is (= "" (text-of "<p> &nbsp;\n</p>")))
+    (is (= "" (text/join-pieces [])))))
+
+(deftest inline-elements-test
+  (testing "inline elements do not split a word or detach punctuation"
+    (is (= "Our first, best product."
+           (text-of "<p><font size=4>O</font>ur <i>first</i>, best product.</p>"))))
+  (testing "a space at either edge of the tag counts"
+    (is (= "a b c d" (text-of "<p>a<b> b</b> <i>c </i>d</p>"))))
+  (testing "raised letters belong to the word"
+    (is (= "the 8th WidgetTM" (text-of "<p>the 8<sup>th</sup> Widget<sup>TM</sup></p>"))))
+  (testing "raised numbers do not run into the text around them"
+    (is (= "our 9 5/8% notes" (text-of "<p>our 9<sup>5</sup>/<sub>8</sub>% notes</p>")))
+    (is (= "Total 1,234 1" (text-of "<p>Total 1,234<sup>1</sup></p>")))
+    (is (= "liabilities 2 and" (text-of "<p>liabilities<sup>2</sup> and</p>")))
+    (is (= "1 Includes" (text-of "<p><sup>1</sup>Includes</p>")))
+    (is (= "note 12" (text-of "<p>note<sup><b>1</b>2</sup></p>"))))
+  (testing "a list mark at the start of a paragraph or cell gets a space"
+    (is (= "• Sales grew.\n\n(1) Net.\n\na. First." (text-of "<div><span>•</span><span>Sales grew.</span></div>"
+                                                             "<div><span>(1)</span><span>Net.</span></div>"
+                                                             "<div><span>a.</span><span>First.</span></div>")))
+    (is (= "2008 (a) Net" (text-of "<table><tr><td>2008</td><td><b>(a)</b>Net</td></tr></table>")))
+    (is (= "1.5 million, not—ever" (text-of "<p><b>1.</b>5 million, not<b>—</b>ever</p>"))))
+  (testing "lowered ones stay on a letter"
+    (is (= "CO2 and H2O" (text-of "<p>CO<sub>2</sub> and H<sub>2</sub>O</p>")))))
+
+(deftest tables-test
+  (testing "cells are separated by a space, rows by a line break"
+    (is (= "Before.\n\nYear 2008 2007\nNet sales 10 9\n\nAfter."
+           (text-of "<p>Before.</p><table><tr><td>Year</td><td>2008</td><td>2007</td></tr>\n"
+                    "<tr><td>Net sales</td><td></td><td>10</td><td>9</td></tr></table><p>After.</p>"))))
+  (testing "paragraphs and <br> in a short cell do not split the row"
+    (is (= "Year ended 2008\nNet sales 10"
+           (text-of "<table><tr><td><p>Year<br>ended</p></td><td><p>2008</p><p></p></td></tr>"
+                    "<tr><td><div>Net</div><div>sales</div></td><td><div>10</div></td></tr></table>"))))
+  (let [prose (str/trim (str/join " " (repeat 20 "We make widgets.")))]
+    (testing "a bullet stays with its text; the paragraphs of a long cell are kept"
+      (is (= (str "\u2022 " prose "\n\nMore.")
+             (text-of "<table><tr><td><p>&#149;</p></td><td><p>" prose "</p><p>More.</p></td></tr></table>"))))
+    (testing "a row with prose is a paragraph"
+      (is (= (str "Overview\n\n" prose "\n\nSales")
+             (text-of "<table><tr><td>Overview</td></tr><tr><td>" prose "</td></tr><tr><td>Sales</td></tr></table>")))))
+  (testing "a table that lays out the page keeps the paragraphs and rows within"
+    (is (= "One.\n\nTwo.\n\nSales 10\nCosts 8\n\nThree."
+           (text-of "<table><tr><td><p>One.</p><p>Two.</p><table><tr><td>Sales</td><td>10</td></tr>"
+                    "<tr><td>Costs</td><td>8</td></tr></table><p>Three.</p></td></tr></table>")))))
+
+(deftest characters-test
+  (testing "references to Windows-1252 codes, and raw characters"
+    (is (= "The Company’s “plan” – now — • ™ … €"
+           (text-of "<p>The Company&#146;s &#147;plan&#148; &#150; now &#151; &#149; &#153; &#133; &#x80;</p>")
+           (text-of "<p>The Company\u0092s \u0093plan\u0094 \u0096 now \u0097 \u0095 \u0099 \u0085 \u0080</p>"))))
+  (testing "codes without a character stay"
+    (is (= "a\u0081\u009Db" (text/decode-c1 "a\u0081\u009Db"))))
+  (testing "other text is unchanged"
+    (is (= "Café — $5" (text/decode-c1 "Café — $5")))))
+
+(deftest hidden-content-test
+  (is (= "One.\n\nTwo."
+         (text-of "<p>One.</p><!-- Field: Page; Sequence: 5 --><style>p {}</style><script>x()</script><p>Two.</p>")))
+  (testing "a comment does not split a word"
+    (is (= "widgets" (text-of "<p>wid<!-- x -->gets</p>")))))
+
+(deftest pieces-test
+  (testing "one entry per node, in document order"
+    (let [tree (parse "<!DOCTYPE html><p>a<b>b</b></p><!-- c --><table><tr><td><br>d</td></tr></table>")
+          nodes (tree-seq map? :content tree)
+          pieces (text/pieces tree)]
+      (is (= (count nodes) (count pieces)))
+      (is (= [["a" "a"] ["b" "b"] ["d" "d"]]
+             (keep (fn [[node [_ text]]] (when text [node text])) (map vector nodes pieces)))))))

@@ -13,6 +13,7 @@
      (tables/extract-tables filing :n 0) ; => first table as dataset
      (tables/extract-tables filing :min-rows 5) ; => only tables with >=5 data rows"
   (:require [edgar.filing :as filing]
+            [edgar.text :as text]
             [hickory.core :as hickory]
             [hickory.select :as sel]
             [tech.v3.dataset :as ds]
@@ -40,16 +41,12 @@
 
 (defn- node-text
   "Recursively extract all text content from a hickory node.
-   Normalizes non-breaking spaces (\\u00A0) to regular spaces and the
-   C1 controls \\u0096/\\u0097 (cp1252 dashes) to en/em dashes; block
-   elements and <br> are separated from adjacent text by a space."
+   Normalizes non-breaking spaces (\\u00A0) to regular spaces and C1
+   controls to the Windows-1252 characters they stand for; block elements
+   and <br> are separated from adjacent text by a space."
   [node]
   (cond
-    (string? node) (-> node
-                       (str/replace "\u00A0" " ")
-                       ;; cp1252 en/em dash mis-decoded as C1 controls
-                       (str/replace "\u0096" "\u2013")
-                       (str/replace "\u0097" "\u2014"))
+    (string? node) (text/decode-c1 (str/replace node "\u00A0" " "))
     (map? node) (let [s (apply str (map node-text (:content node)))]
                   (if (block-tags (:tag node)) (str " " s " ") s))
     :else ""))

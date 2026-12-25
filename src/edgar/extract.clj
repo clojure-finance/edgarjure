@@ -1,6 +1,7 @@
 (ns edgar.extract
   (:require [edgar.filing :as filing]
             [edgar.tables :as tables]
+            [edgar.text :as text]
             [clojure.string :as str]
             [hickory.core :as hickory]
             [babashka.fs :as fs]))
@@ -275,8 +276,8 @@
 ;;; 4. Deduplicate: keep only the *last* match per item-id (avoids
 ;;;    table-of-contents entries which come before the real heading), and
 ;;;    prefer matches outside tables that list several items
-;;; 5. Slice the flat-nodes vector between consecutive boundary indices
-;;;    and extract text from each slice
+;;; 5. Slice the text pieces of the nodes (edgar.text/pieces, same positions)
+;;;    between consecutive boundary indices and join each slice
 ;;;
 ;;; Many filings set a heading as a small layout table, "Item 1." in one
 ;;; cell and "Business" in the next. Headings are therefore always looked for
@@ -519,28 +520,19 @@
           (sort-by :node-index)))))
 
 (defn- blank-tables
-  "The flat node sequence with every string inside a table replaced by nil,
-   except in tables around one of the boundaries: a heading set as a table,
-   or a table that lays out the filing itself. Tables nested in those are
-   judged on their own. Positions do not change."
-  [flat-nodes boundaries]
+  "The text pieces of the flat node sequence (edgar.text/pieces) with those
+   inside a table replaced by nil, except in tables around one of the
+   boundaries: a heading set as a table, or a table that lays out the filing
+   itself. Tables nested in those are judged on their own. Positions do not
+   change."
+  [pieces flat-nodes boundaries]
   (let [heading? (fn [{:keys [start end]}]
                    (some #(< start (:node-index %) end) boundaries))]
-    (reduce (fn [nodes {:keys [start end]}]
-              (reduce (fn [nodes i] (cond-> nodes (string? (nth nodes i)) (assoc i nil)))
-                      nodes (range start end)))
-            flat-nodes
+    (reduce (fn [pieces {:keys [start end]}]
+              (reduce (fn [pieces i] (cond-> pieces (nth pieces i) (assoc i nil)))
+                      pieces (range start end)))
+            pieces
             (remove heading? (table-spans flat-nodes)))))
-
-(defn- text-from-node-slice
-  "Extract plain text from a sub-sequence of flat nodes, deduplicating
-   string content that appears at multiple levels in the tree."
-  [nodes]
-  (let [strings (->> nodes
-                     (filter string?)
-                     (map str/trim)
-                     (remove str/blank?))]
-    (str/trim (str/join " " strings))))
 
 (defn- extract-items-html
   "Main HTML extraction path. Returns a map of item-id ->
@@ -557,7 +549,8 @@
          found (find-item-boundaries flat opts)
          remove-tables? (:remove-tables? opts)
          all-boundaries (vec (if remove-tables? (remove (comp zero? :rank) found) found))
-         flat (if remove-tables? (blank-tables flat all-boundaries) flat)
+         pieces (cond-> (text/pieces tree)
+                  remove-tables? (blank-tables flat all-boundaries))
          all-count (count all-boundaries)]
      (into {}
            (keep-indexed
@@ -566,12 +559,9 @@
                 (let [next-idx (when (< (inc i) all-count)
                                  (:node-index (nth all-boundaries (inc i))))
                       end-idx (or next-idx (count flat))
-                      body-nodes (subvec flat
-                                         (min body-start end-idx)
-                                         end-idx)
-                      text (text-from-node-slice body-nodes)]
+                      body (subvec pieces (min body-start end-idx) end-idx)]
                   [item-id {:title title
-                            :text text
+                            :text (text/join-pieces body)
                             :method :html-heading-boundaries}])))
             all-boundaries)))))
 

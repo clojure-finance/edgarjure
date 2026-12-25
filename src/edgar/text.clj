@@ -1,0 +1,240 @@
+(ns edgar.text
+  "Internal: the readable text of parsed HTML (hickory trees), used by
+   edgar.filing and edgar.extract. Not part of the public API.
+
+   Paragraphs and other block elements are set off by a blank line, <br> and
+   table rows by a line break, table cells by a space. White space in the
+   source counts as a single space, except in <pre>. Inline elements add
+   nothing, so \"<font>O</font>ur\" is \"Our\"."
+  (:require [clojure.string :as str]))
+
+;;; ---------------------------------------------------------------------------
+;;; Characters
+;;; ---------------------------------------------------------------------------
+
+(def ^:private windows-1252
+  "The Windows-1252 characters of the codes 0x80 to 0x9F. The five codes
+   without one stay as they are."
+  (mapv (fn [code decoded] (if (= \uFFFD decoded) (char code) decoded))
+        (range 0x80 0xA0)
+        (String. (byte-array (map unchecked-byte (range 0x80 0xA0))) "windows-1252")))
+
+(defn decode-c1
+  "Replaces the control characters U+0080 to U+009F by the Windows-1252
+   characters they stand for in filings (U+0092 is an apostrophe). The HTML
+   parser does this for references such as &#146;, not for raw characters."
+  [s]
+  (if (re-find #"[\u0080-\u009F]" s)
+    (str/replace s #"[\u0080-\u009F]" #(str (windows-1252 (- (int (first %)) 0x80))))
+    s))
+
+;;; ---------------------------------------------------------------------------
+;;; Breaks between texts: 0 none, 1 space, 2 line break, 3 blank line
+;;; ---------------------------------------------------------------------------
+
+(def ^:private separators ["" " " "\n" "\n\n"])
+
+(def ^:private block-tags
+  #{:address :article :aside :blockquote :body :caption :center :dd :div :dl
+    :dt :fieldset :figure :footer :form :h1 :h2 :h3 :h4 :h5 :h6 :header :hr
+    :li :main :nav :ol :p :pre :section :table :title :ul})
+
+(defn- inline-style?
+  "True for an element set as inline by its style attribute; some filing
+   software writes <div style=\"display:inline\"> within a sentence."
+  [node]
+  (boolean (some->> node :attrs :style (re-find #"(?i)\bdisplay\s*:\s*inline\s*(?:[;!]|$)"))))
+
+(def ^:private prose-length
+  "From this many non-blank characters on, a table cell holds prose, whose
+   paragraphs are kept; a shorter one is a single line."
+  200)
+
+(defn- collapse
+  "s with every run of white space, non-breaking spaces included, as one
+   space. A loop, since it runs on every text of a filing."
+  ^String [^String s]
+  (let [sb (StringBuilder. (.length s))]
+    (loop [i 0, in-space? false]
+      (if (< i (.length s))
+        (let [c (.charAt s i)
+              blank? (or (Character/isWhitespace c) (= \u00A0 c))]
+          (when-not (and blank? in-space?)
+            (.append sb (if blank? \space c)))
+          (recur (inc i) blank?))
+        (.toString sb)))))
+
+(defn- non-blank-count
+  "The number of characters of s that are not white space."
+  ^long [^String s]
+  (loop [i 0, n 0]
+    (if (< i (.length s))
+      (let [c (.charAt s i)]
+        (recur (inc i) (if (or (Character/isWhitespace c) (= \u00A0 c)) n (inc n))))
+      n)))
+
+(defn- cell-kind
+  "What a table cell holds: :layout (another table), :prose or :short. The
+   scan ends at the first nested table, so nested cells are not read twice."
+  [cell]
+  (let [size (reduce (fn walk [n node]
+                       (cond
+                         (string? node) (if (< n prose-length)
+                                          (+ n (non-blank-count node))
+                                          n)
+                         (= :table (:tag node)) (reduced :layout)
+                         (= :element (:type node)) (let [r (reduce walk n (:content node))]
+                                                     (if (= :layout r) (reduced r) r))
+                         :else n))
+                     0 (:content cell))]
+    (cond
+      (= :layout size) :layout
+      (>= size prose-length) :prose
+      :else :short)))
+
+(def ^:private cell-tags #{:td :th})
+
+(defn- break-around
+  "The break before and after an element, nil for inline ones. A table row
+   with prose in it is a paragraph, not a line."
+  [{:keys [tag content] :as node}]
+  (cond
+    (= :tr tag) (if (every? #(= :short (cell-kind %)) (filter #(cell-tags (:tag %)) content)) 2 3)
+    (= :table tag) 3
+    (block-tags tag) (when-not (inline-style? node) 3)))
+
+(defn- digit? [c] (and c (Character/isDigit ^char c)))
+
+(defn- word-char? [c] (and c (Character/isLetterOrDigit ^char c)))
+
+(defn- number-mark?
+  "True when a raised or lowered number must not be joined to the text next
+   to it, as in \"9<sup>5</sup>/<sub>8</sub>%\" (not 95/8) and
+   \"liabilities<sup>1</sup>\". mark and last-mark are the <sup> or <sub>
+   elements around the text that starts with c and around the one before it,
+   which ends with last-char. A lowered number stays on a letter: \"CO2\"."
+  [mark c last-mark last-char]
+  (and (not (identical? mark last-mark))
+       (word-char? last-char)
+       (word-char? c)
+       (or (and (digit? c)
+                (case (:tag mark) :sup true, :sub (digit? last-char), false))
+           (and (= :sup (:tag last-mark)) (digit? last-char)))))
+
+(defn- list-mark?
+  "True for a text that is only the mark of a list entry or a note, such as
+   a bullet, \"(1)\" or \"a.\", when the text that starts with c can follow
+   it. The space between the two is often only a matter of style."
+  [text c]
+  (boolean (or (re-matches #"[•·▪◦●○■□‣∙§*†‡]|\((?:\d{1,3}|[A-Za-z]|[ivxIVX]+)\)|(?:\d{1,3}|[a-z])\)" text)
+               (and (not (digit? c))
+                    (re-matches #"[-–—]|(?:\d{1,3}|[A-Za-z]|[ivxIVX]+)\." text)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Text of a tree
+;;; ---------------------------------------------------------------------------
+
+(defn pieces
+  "The text of a hickory tree in pieces: a vector with one entry per node, in
+   document order (each node before its content). The entry of a string is
+   [break text], with the break (0 to 3) between it and the text before it;
+   those of elements, blank strings, comments, scripts and styles are nil.
+   A part of the document is a subvec of it; see join-pieces."
+  [tree]
+  (let [out (java.util.ArrayList.)
+        pending (volatile! 0)       ; break since the last text
+        brs (volatile! 0)           ; <br> since the last text
+        texts (volatile! 0)         ; number of texts so far
+        last-char (volatile! nil)
+        last-mark (volatile! nil)
+        opening (volatile! nil)     ; the last text, if it begins a paragraph or cell
+        ;; Inside a short cell, and before the first text of any cell without
+        ;; a table, a break is only a space: the row stays in one line.
+        raise (fn [level {:keys [cell cell-start]}]
+                (vswap! pending max (if (or (= :short cell)
+                                            (and (= :prose cell) (= @texts cell-start)))
+                                      (min 1 level)
+                                      level)))
+        add (fn [text {:keys [mark cell-start]} trailing-space?]
+              (let [c (first text)
+                    break (if (and (zero? @pending)
+                                   (or (number-mark? mark c @last-mark @last-char)
+                                       (some-> @opening (list-mark? c))))
+                            1
+                            @pending)]
+                (.add out [break text])
+                (vreset! opening (when (or (< 1 break) (zero? @texts) (= @texts cell-start)) text))
+                (vreset! pending (if trailing-space? 1 0))
+                (vreset! brs 0)
+                (vswap! texts inc)
+                (vreset! last-char (last text))
+                (vreset! last-mark mark)))
+        add-string (fn [s {:keys [pre? hidden?] :as ctx}]
+                     (cond
+                       hidden? (.add out nil)
+
+                       pre?
+                       (let [s (cond-> (-> (decode-c1 s)
+                                           (str/replace "\u00A0" " ")
+                                           (str/replace #"\r\n?" "\n"))
+                                 (< 1 @pending) (str/replace #"^(?:[^\S\n]*\n)+" ""))]
+                         (if (or (= "" s) (and (< 1 @pending) (str/blank? s)))
+                           (.add out nil)
+                           (add s ctx false)))
+
+                       :else
+                       (let [t (collapse s)]
+                         (when (str/starts-with? t " ") (raise 1 ctx))
+                         (if (or (= "" t) (= " " t))
+                           (.add out nil)
+                           (add (decode-c1 (str/trim t)) ctx (str/ends-with? t " "))))))]
+    (letfn [(walk-cell [node ctx]
+              (let [kind (cell-kind node)
+                    before @pending
+                    start @texts]
+                (raise 1 ctx)
+                (run! #(walk % (assoc ctx :cell kind :cell-start start)) (:content node))
+                (cond
+                  (= :layout kind) (raise 1 ctx)
+                  (= start @texts) (vreset! pending (max 1 before))
+                  :else (vreset! pending 1))
+                (vreset! brs 0)))
+            (walk [node ctx]
+              (if (string? node)
+                (add-string node ctx)
+                (let [{:keys [tag type content]} node]
+                  (.add out nil)
+                  (cond
+                    (= :br tag) (raise (if (< 1 (vswap! brs inc)) 3 2) ctx)
+                    (cell-tags tag) (walk-cell node ctx)
+                    :else
+                    (let [break (break-around node)
+                          ctx (cond-> ctx
+                                (or (= :comment type) (#{:script :style} tag)) (assoc :hidden? true)
+                                (= :pre tag) (assoc :pre? (not= :short (:cell ctx)))
+                                (= :table tag) (assoc :pre? false)
+                                (#{:sup :sub} tag) (assoc :mark node))]
+                      (when break (raise break ctx))
+                      (run! #(walk % ctx) content)
+                      (when break (raise break ctx)))))))]
+      (walk tree {}))
+    (vec out)))
+
+(defn join-pieces
+  "The text of consecutive pieces."
+  [ps]
+  (let [sb (StringBuilder.)]
+    (doseq [[break ^String text] ps :when text]
+      (when (< 1 (long break))
+        (while (and (pos? (.length sb))
+                    (Character/isWhitespace (.charAt sb (dec (.length sb)))))
+          (.setLength sb (dec (.length sb)))))
+      (when (pos? (.length sb))
+        (.append sb ^String (separators break)))
+      (.append sb text))
+    (str/trim (str sb))))
+
+(defn html-text
+  "The text of a hickory tree."
+  [tree]
+  (join-pieces (pieces tree)))

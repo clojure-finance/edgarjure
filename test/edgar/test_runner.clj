@@ -8,6 +8,7 @@
     edgar.company-test
     edgar.filings-test
     edgar.filing-test
+    edgar.text-test
     edgar.financials-test
     edgar.reclass-test
     edgar.extract-test

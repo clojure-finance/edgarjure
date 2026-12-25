@@ -701,3 +701,16 @@
       (is (= [-207 194] [(nth (ds/column d "Three Months Ended September 30, 2025") 8)
                          (nth (ds/column d "Three Months Ended September 30, 2026") 8)]))
       (is (= 102346 (last (ds/column d "Three Months Ended September 30, 2025")))))))
+
+(deftest euro-sign-reference-test
+  (testing "a euro sign written as the Windows-1252 reference &#128; joins its number"
+    (let [html (str "<html><body><table>"
+                    "<tr><td>Costs</td><td colspan=\"2\">2008</td><td colspan=\"2\">2007</td></tr>"
+                    "<tr><td>Fiber</td><td>&#128;</td><td>247</td><td>&#128;</td><td>192</td></tr>"
+                    "<tr><td>Labor</td><td></td><td>36</td><td></td><td>46</td></tr>"
+                    "</table></body></html>")
+          d (with-redefs [edgar.filing/filing-html (fn [_] html)]
+              (tables/extract-tables {} :n 0))]
+      (is (= ["Costs" "2008" "2007"] (ds/column-names d)))
+      (is (= [["Fiber" 247 192] ["Labor" 36 46]]
+             (mapv (fn [[l & ns]] (into [l] (map long) ns)) (ds/rowvecs d)))))))
