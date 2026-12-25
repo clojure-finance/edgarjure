@@ -4,6 +4,8 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+## [0.5.7] — 2026-12-25
+
 ### Fixed
 - `e/items` returned only the last page of a section when its heading is repeated on every page, with or without `(Continued)`: the last heading of an item won. The section now begins at the first of them. In a check of old against new on real filings, this and the next fix changed 22 of 345 random 10-Ks of 2008 and 2009, and 38 of 209 plain-text 10-Ks of 1996 to 2006; no item went missing.
 - A second `Item 1. Financial Statements` in the financial statements of a 10-K, taken over from the 10-Q, no longer replaces the Business section. In general, a heading with the title of another item gives way when the item has a heading of its own.
@@ -400,7 +402,8 @@ Initial release.
 - HTTP layer: SEC User-Agent identity (`e/init!`), 10 requests/second rate limiter, in-memory TTL cache, retry with exponential backoff on 429/5xx.
 - Four unused dependencies (`next.jdbc`, `honeysql`, `sqlite-jdbc`, `datajure`) moved to an optional `:future` alias.
 
-[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.6...HEAD
+[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.7...HEAD
+[0.5.7]: https://github.com/clojure-finance/edgarjure/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/clojure-finance/edgarjure/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/clojure-finance/edgarjure/compare/v0.5.4...v0.5.5
 [0.5.4]: https://github.com/clojure-finance/edgarjure/compare/v0.5.3...v0.5.4
