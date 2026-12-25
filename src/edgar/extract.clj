@@ -279,14 +279,16 @@
 ;;; Strategy:
 ;;; 1. Flatten the full hickory tree into a document-order node sequence
 ;;; 2. Walk each node; when its text matches item-pattern, record the
-;;;    node index as a boundary
+;;;    node index as a boundary, unless it is a mention within a sentence
+;;;    (within-sentence?) or has only a part of the number (cut-off-id?)
 ;;; 3. Leave out headings that begin no section: page headers that repeat
 ;;;    one, and "Item 1. Financial Statements" inside a 10-K (tidy-headings)
 ;;; 4. Deduplicate: keep only the *last* match per item-id (avoids
 ;;;    table-of-contents entries which come before the real heading), and
 ;;;    prefer matches outside tables that list several items
 ;;; 5. Slice the text pieces of the nodes (edgar.text/pieces, same positions)
-;;;    between consecutive boundary indices and join each slice
+;;;    between consecutive boundary indices, begin each slice after the whole
+;;;    title (finish-heading) and join it
 ;;;
 ;;; Many filings set a heading as a small layout table, "Item 1." in one
 ;;; cell and "Business" in the next. Headings are therefore always looked for
@@ -784,13 +786,14 @@
 
 (defn- finish-heading
   "[title body] of the item whose heading is at node-index: the title,
-   completed if need be, and the pieces of text after it, up to end."
-  [pieces {:keys [item-id title node-index body-start]} end items-map]
+   completed if need be, and the pieces of text after it, up to end. The
+   title is read from all-pieces, since pieces may lack the tables."
+  [pieces all-pieces {:keys [item-id title node-index body-start]} end items-map]
   (let [head (->> (range node-index end)
-                  (filter #(nth pieces %))
+                  (filter #(nth all-pieces %))
                   (take 20)
                   (reductions (fn [{:keys [stop]} i]
-                                (let [[break text] (nth pieces i)
+                                (let [[break text] (nth all-pieces i)
                                       start (+ stop (count (text/separators break)))]
                                   {:index i :break break :text text :start start :stop (+ start (count text))}))
                               {:stop 0})
@@ -804,7 +807,7 @@
         [(:title done)
          (cond
            (nil? index) (subvec pieces (min end (inc (:index (peek head)))) end)
-           (<= (:end done) start) (subvec pieces index end)
+           (or (<= (:end done) start) (nil? (nth pieces index))) (subvec pieces index end)
            :else (assoc (subvec pieces index end) 0 [break (subs text (- (:end done) start))]))]))))
 
 (defn- trim-part-heading
@@ -853,7 +856,7 @@
                                  (:node-index (nth all-boundaries (inc i))))
                       end-idx (or next-idx (count flat))
                       items-map (or (:items-map opts) {})
-                      [title body] (finish-heading pieces boundary end-idx items-map)
+                      [title body] (finish-heading pieces all-pieces boundary end-idx items-map)
                       text (cond-> (text/join-pieces body) next-idx trim-part-heading)]
                   [item-id (merge {:title title :text text :method :html-heading-boundaries}
                                   (when (str/blank? title)

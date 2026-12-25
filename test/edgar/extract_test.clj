@@ -623,6 +623,11 @@
              (items-of (html "<div><div>Item 7.01. Regulation FD Disclosure.</div><div>" release "</div></div>"
                              "<div><div>Item 9.01. Financial Statements and Exhibits.</div><div>(d) Exhibits</div><div>Exhibit 99.1 Press Release</div></div>")
                        :form "8-K")))
+      (testing "also when its table is left out"
+        (is (= {"9.01" ["Financial Statements and Exhibits." "(d) Exhibits"]}
+               (items-of (html "<div><div>Item 9.01. Financial Statements and Exhibits.</div><div>(d) Exhibits</div>"
+                               "<table><tr><td>Exhibit 99.1</td><td>" release "</td></tr></table></div>")
+                         :form "8-K" :remove-tables? true))))
       (testing "also when it is long"
         (is (= {"7.01" ["Regulation FD Disclosure" (str release " " release)]}
                (items-of (html "<div>Item 7.01 Regulation FD Disclosure<br><br>" release " " release "</div>") :form "8-K"))))))
