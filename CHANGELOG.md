@@ -4,6 +4,8 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+## [0.5.8] — 2026-12-25
+
 ### Changed
 - The text of HTML filings keeps its paragraphs, in `e/text` and in the `:text` of `e/items` and `e/item`: a blank line between paragraphs, headings, list entries and other block elements, a line break for `<br>` and between table rows, a space between table cells. White space in the source counts as one space, except in `<pre>`, and non-breaking spaces are ordinary ones. Before, `e/items` put a single space between any two pieces of text and kept blank lines of the source, and `e/text` was one line in which neighbouring paragraphs could stick together. Code that relies on the old white space needs a look. In a check on 532 real filings (10-K and 10-Q, 1996 to 2009) every item has the same text as before, apart from white space and the fixes below.
 - `e/text` of a plain-text filing keeps its lines, without the SGML tags (`<PAGE>`, `<TABLE>`, `<S>`, `<C>`). Before, it was read as HTML and came out as one line.
@@ -426,7 +428,8 @@ Initial release.
 - HTTP layer: SEC User-Agent identity (`e/init!`), 10 requests/second rate limiter, in-memory TTL cache, retry with exponential backoff on 429/5xx.
 - Four unused dependencies (`next.jdbc`, `honeysql`, `sqlite-jdbc`, `datajure`) moved to an optional `:future` alias.
 
-[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.7...HEAD
+[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.8...HEAD
+[0.5.8]: https://github.com/clojure-finance/edgarjure/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/clojure-finance/edgarjure/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/clojure-finance/edgarjure/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/clojure-finance/edgarjure/compare/v0.5.4...v0.5.5
