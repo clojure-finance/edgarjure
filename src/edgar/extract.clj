@@ -228,6 +228,29 @@
     (map? node) (str/join "" (map node-text (:content node)))
     :else ""))
 
+(defn- leading-text
+  "The start of node-text: at least the first n non-blank characters, or all
+   of it when there are fewer. Elements nest, so building the whole text of
+   each one would take time that grows with size times depth."
+  [node n]
+  (let [sb (StringBuilder.)]
+    (letfn [(append [^long seen ^String s]
+              (let [s (.replace s \u00A0 \space)]
+                (loop [i 0, seen seen]
+                  (if (and (< i (.length s)) (< seen (long n)))
+                    (let [c (.charAt s i)]
+                      (.append sb c)
+                      (recur (inc i) (if (Character/isWhitespace c) seen (inc seen))))
+                    seen))))
+            (walk [seen node]
+              (cond
+                (>= (long seen) (long n)) (reduced seen)
+                (string? node) (append seen node)
+                (map? node) (reduce walk seen (:content node))
+                :else seen))]
+      (walk 0 node))
+    (str sb)))
+
 (defn- flatten-nodes
   "Return a flat indexed vector of all hickory nodes in document order."
   [tree]
@@ -247,10 +270,12 @@
 ;;; 1. Flatten the full hickory tree into a document-order node sequence
 ;;; 2. Walk each node; when its text matches item-pattern, record the
 ;;;    node index as a boundary
-;;; 3. Deduplicate: keep only the *last* match per item-id (avoids
+;;; 3. Leave out headings that begin no section: page headers that repeat
+;;;    one, and "Item 1. Financial Statements" inside a 10-K (tidy-headings)
+;;; 4. Deduplicate: keep only the *last* match per item-id (avoids
 ;;;    table-of-contents entries which come before the real heading), and
 ;;;    prefer matches outside tables that list several items
-;;; 4. Slice the flat-nodes vector between consecutive boundary indices
+;;; 5. Slice the flat-nodes vector between consecutive boundary indices
 ;;;    and extract text from each slice
 ;;;
 ;;; Many filings set a heading as a small layout table, "Item 1." in one
@@ -315,7 +340,7 @@
   [table-node]
   (let [cells (->> (flatten-nodes table-node)
                    (filter #(#{:td :th} (:tag %)))
-                   (map #(str/trim (str/replace (node-text %) #"\s+" " ")))
+                   (map #(str/trim (str/replace (leading-text % 500) #"\s+" " ")))
                    (remove str/blank?))]
     (when (and (<= 1 (bounded-count 3 cells) 2)
                (re-find item-pattern (first cells))
@@ -363,9 +388,78 @@
              :body-start (+ table (subtree-node-count node)))
       candidate)))
 
+;;; Which headings begin a section (HTML and plain text)
+
+(defn- continued?
+  "True for the title of a heading repeated on a later page: \"Business
+   (Continued)\", \"Risk Factors - cont'd\"."
+  [title]
+  (boolean (re-find #"(?i)[(\[]\s*cont(?:inued|['’.]?d)?\.?\s*[)\]]|\bcont(?:inued|['’]d)\s*[.:]?\s*$"
+                    (str title))))
+
+(defn- label-words
+  "The words of an item label or title that tell items apart."
+  [s]
+  (->> (re-seq #"[a-z]+" (str/lower-case (str s)))
+       (remove #{"and" "of" "in" "or" "the" "with" "about" "for" "to" "s" "description"})))
+
+(defn- named-items
+  "The ids of the items whose label starts with two words that the title has
+   next to each other (or with its only word): \"Consolidated Financial
+   Statements\" names item 8 of a 10-K."
+  [title items-map]
+  (let [words (vec (label-words title))
+        pairs (into (set (map vector words)) (map vec (partition 2 1 words)))]
+    (set (keep (fn [[id label]] (when (pairs (vec (take 2 (label-words label)))) id))
+               items-map))))
+
+(defn- tidy-headings
+  "Leaves out the item headings that do not begin a section. headings are
+   maps with :item-id, :title and, from HTML, :rank (see mark-tables), in
+   document order.
+   - A heading marked as continued, when the item has one that is not.
+   - The second and later of several headings of one item with no other item
+     between them: page headers. Of different ranks, the highest counts.
+     together? tells whether two of them are one heading found twice (nested
+     elements); the last of those stands.
+   - A heading whose title is that of another item, when the item also has a
+     heading with its own title or none: \"Item 1. Financial Statements\",
+     taken over from a 10-Q, in the financial statements of a 10-K. Within
+     the item it names it is dropped; elsewhere it stays, without an
+     :item-id, as the end of the section before it."
+  [headings items-map together?]
+  (let [named (memoize #(named-items % items-map))
+        own-word (memoize (fn [id] (some->> (items-map id) label-words first (re-find #"^.{1,6}"))))
+        own? (fn [{:keys [item-id title]}]
+               (when-let [w (own-word item-id)]
+                 (str/includes? (str/lower-case (str title)) w)))
+        foreign? (fn [{:keys [item-id title] :as h}]
+                   (and (items-map item-id) (not (own? h)) (seq (named title))))
+        has (fn [pred] (set (map :item-id (filter pred headings))))
+        titled (has #(or (own? %) (str/blank? (:title %))))
+        begun (has #(not (continued? (:title %))))
+        [kept] (reduce (fn [[out current] {:keys [item-id title] :as h}]
+                         (cond
+                           (and (titled item-id) (foreign? h))
+                           (if (contains? (named title) current)
+                             [out current]
+                             [(conj out (assoc h :item-id nil)) nil])
+                           (and (begun item-id) (continued? title)) [out current]
+                           :else [(conj out h) item-id]))
+                       [[] nil] headings)]
+    (mapcat (fn [run]
+              (if (:item-id (first run))
+                (let [best (apply max (map #(:rank % 0) run))
+                      [h & more] (filter #(= best (:rank % 0)) run)]
+                  [(reduce (fn [h nxt] (if (together? h nxt) nxt (reduced h))) h more)])
+                run))
+            (partition-by :item-id kept))))
+
 (defn- find-item-boundaries
   "Returns a seq of {:item-id :title :node-index :body-start} sorted by
-   :node-index. Deduplicates by taking the *last* match per item-id to skip
+   :node-index. Page headers and headings with another item's title do not
+   count (see tidy-headings; the latter may stay as a boundary without an
+   :item-id). Deduplicates by taking the *last* match per item-id to skip
    TOC entries. A match in a larger table (an exhibit list) only counts when
    the item has no other, and one in a list of items (a table of contents, a
    cross-reference index at the end) comes last (see mark-tables).
@@ -389,7 +483,7 @@
            (fn [{:keys [part] :as acc} [idx node]]
              (if-not (and (map? node) (heading-tags (:tag node)))
                acc
-               (let [text (str/trim (node-text node))
+               (let [text (str/trim (leading-text node 500))
                      part-m (when (and parts? (< (count text) 100))
                               (re-find part-pattern text))
                      m (re-matcher item-pattern text)
@@ -406,14 +500,23 @@
                                              (inc idx))})
                    :else acc))))
            {:part nil :out []}
-           (map-indexed vector flat-nodes)))]
+           (map-indexed vector flat-nodes)))
+         {listed true headings false}
+         (->> (mark-tables candidates flat-nodes)
+              (map #(table-heading % flat-nodes))
+              (group-by (comp zero? :rank)))
+         no-text-between? (fn [a b]
+                            (every? #(or (not (string? %)) (str/blank? (node-text %)))
+                                    (subvec flat-nodes (:node-index a) (:node-index b))))
+         {ends true starts false}
+         (group-by (comp nil? :item-id)
+                   (tidy-headings headings (or items-map {}) no-text-between?))]
      ;; keep last occurrence of each item-id (body heading, not TOC)
-     (->> (mark-tables candidates flat-nodes)
-          (sort-by (juxt :rank :node-index))
+     (->> (concat listed (sort-by (juxt :rank :node-index) starts))
           (reduce (fn [acc x] (assoc acc (:item-id x) x)) {})
           vals
-          (sort-by :node-index)
-          (map #(table-heading % flat-nodes))))))
+          (concat ends)
+          (sort-by :node-index)))))
 
 (defn- blank-tables
   "The flat node sequence with every string inside a table replaced by nil,
@@ -517,7 +620,8 @@
    target-ids.
 
    Every item heading line delimits a section, whether requested or not, so
-   a requested item's text never runs into the next item. With :parts? true
+   a requested item's text never runs into the next item; page headers that
+   repeat a heading do not (see tidy-headings). With :parts? true
    (10-Q), ids are prefixed with the most recent PART heading (\"I-2\");
    :items-map is passed to resolve-letter-suffix.
 
@@ -536,7 +640,8 @@
                                parts? (with-part (part-at start)))
                     :title (str/trim title)
                     :start start
-                    :end end})]
+                    :end end})
+         matches (tidy-headings matches (or items-map {}) (constantly false))]
      (into {}
            (for [[{:keys [item-id title end]} next-m] (partition-all 2 1 matches)
                  :when (target-ids item-id)]

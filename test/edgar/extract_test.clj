@@ -486,6 +486,89 @@
       (doseq [remove? [true false]]
         (is (= ["Legal Proceedings" "None."] ((items-of body :remove-tables? remove?) "3")))))))
 
+(deftest repeated-headings-test
+  ;; Regression: the last heading of an item won, so page headers that repeat
+  ;; the heading left only the last page of the section.
+  (let [expected {"1" ["Business" "We make widgets."] "2" ["Properties" "Two plants."]}
+        page (fn [header] (html toc-table
+                                "<p>Item 1. Business</p><p>We make widgets.</p>"
+                                header "<p>We sell them.</p>" header "<p>We repair them.</p>"
+                                "<p>Item 2. Properties</p><p>Two plants.</p>"))]
+    (doseq [header ["<p>Item 1. Business</p>" "<p>Item 1. Business (Continued)</p>"
+                    "<p>ITEM 1. BUSINESS - CONT'D</p>" "<div><p><b>Item 1.</b> Business (cont.)</p></div>"
+                    (heading-table "Item 1." "Business (continued)")]
+            :let [items (items-of (page header) :remove-tables? true)]]
+      (testing header
+        (is (= (expected "2") (items "2")))
+        (is (= "Business" (first (items "1"))))
+        (is (str/starts-with? (second (items "1")) "We make widgets."))
+        (is (str/ends-with? (second (items "1")) "We repair them.")))))
+  (testing "a page header after the next heading does not reopen the section"
+    (is (= ["Risk Factors" "Widgets may break."]
+           ((items-of (html "<p>Item 1. Business</p><p>We make widgets.</p>"
+                            "<p>Item 1A. Risk Factors</p><p>Widgets may break.</p>"
+                            "<p>Item 2. Properties</p><p>Two plants.</p>"
+                            "<p>Item 1A. Risk Factors (continued)</p><p>Stray.</p>"))
+            "1A"))))
+  (testing "a section whose only heading is marked as continued is kept"
+    (is (= {"1" ["Business (continued)" "We make widgets."]}
+           (items-of (html "<p>Item 1. Business (continued)</p><p>We make widgets.</p>")))))
+  (testing "nested elements around one heading are one heading"
+    (is (= {"1" ["Business" "We make widgets."]}
+           (items-of (html "<div><div><p><b>Item 1. Business</b></p></div><p>We make widgets.</p></div>")))))
+  (testing "a contents entry just before the real heading does not replace it"
+    (is (= ["Business" "We make widgets."]
+           ((items-of (html "<table><tr><td>Item 1.</td><td>Business</td><td>1</td></tr>"
+                            "<tr><td>Ex-21.1</td><td>Subsidiaries</td></tr></table>"
+                            "<p>Item 1. Business</p><p>We make widgets.</p>"))
+            "1")))))
+
+(deftest heading-of-another-item-test
+  ;; Regression: "Item 1. Financial Statements" in the financial statements of
+  ;; a 10-K replaced the Business section.
+  (let [body (fn [& after] (apply html "<p>Item 1. Business</p><p>We make widgets.</p>"
+                                  "<p>Item 8. Financial Statements and Supplementary Data</p><p>Index.</p>"
+                                  after))
+        foreign "<p>Item 1. Consolidated Financial Statements</p><p>Balance sheet.</p>"]
+    (testing "within the item it names it is part of the text"
+      (is (= {"1" ["Business" "We make widgets."]
+              "8" ["Financial Statements and Supplementary Data"
+                   "Index. Item 1. Consolidated Financial Statements Balance sheet."]}
+             (items-of (body foreign)))))
+    (testing "after another item it ends that item"
+      (is (= {"1" ["Business" "We make widgets."]
+              "8" ["Financial Statements and Supplementary Data" "Index."]
+              "9B" ["Other Information" "None."]}
+             (items-of (body "<p>Item 9B. Other Information</p><p>None.</p>" foreign)))))
+    (testing "but it stands when the item has no other heading"
+      (is (= {"14" ["Exhibits and Financial Statement Schedules" "List."]}
+             (items-of (html "<p>Item 14. Exhibits and Financial Statement Schedules</p><p>List.</p>")))))))
+
+(deftest repeated-headings-plain-text-test
+  (let [text (str "ITEM 1. BUSINESS\nWe make widgets.\n\n<PAGE>\nITEM 1. BUSINESS (Continued)\n"
+                  "We sell them.\n\n<PAGE>\nITEM 1. BUSINESS\nWe repair them.\n\n"
+                  "ITEM 8. FINANCIAL STATEMENTS\nIndex.\n\n"
+                  "ITEM 1. FINANCIAL STATEMENTS\nBalance sheet.\n")
+        items (#'extract/extract-items-text text (set (keys extract/items-10k)) {:items-map extract/items-10k})]
+    (is (= #{"1" "8"} (set (keys items))))
+    (is (= "BUSINESS" (get-in items ["1" :title])))
+    (is (str/starts-with? (get-in items ["1" :text]) "We make widgets."))
+    (is (str/ends-with? (get-in items ["1" :text]) "We repair them."))
+    (is (str/ends-with? (get-in items ["8" :text]) "Balance sheet."))))
+
+(deftest leading-text-test
+  (let [node-text @#'extract/node-text
+        leading-text @#'extract/leading-text
+        node {:tag :div :content ["\u00A0 Item" {:tag :b :content ["\u00A01. "]} nil
+                                  {:tag :p :content ["Business  " {:tag :i :content ["and more"]}]}]}]
+    (testing "all of the text when it is short"
+      (is (= (node-text node) (leading-text node 500))))
+    (testing "otherwise its start, counted in non-blank characters"
+      (doseq [n (range 1 21)
+              :let [start (leading-text node n)]]
+        (is (str/starts-with? (node-text node) start))
+        (is (= n (count (str/replace start #"\s" ""))))))))
+
 (deftest lettered-item-spellings-test
   ;; Regression: "Item 1.A." and "Item 1(A)." were read as item 1 and replaced it.
   (doseq [spelling ["Item 1A." "Item 1a." "Item&nbsp;1.A." "ITEM&#160;1(A)." "Item 1A"]]
