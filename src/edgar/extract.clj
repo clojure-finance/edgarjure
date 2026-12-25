@@ -231,18 +231,19 @@
 
 (defn- leading-text
   "The start of node-text: at least the first n non-blank characters, or all
-   of it when there are fewer. Elements nest, so building the whole text of
+   of it when there are fewer. Every kind of space is an ordinary one: some
+   filing software writes \"Item&#8201;5.02\" with a thin space. Elements nest, so building the whole text of
    each one would take time that grows with size times depth."
   [node n]
   (let [sb (StringBuilder.)]
     (letfn [(append [^long seen ^String s]
-              (let [s (.replace s \u00A0 \space)]
-                (loop [i 0, seen seen]
-                  (if (and (< i (.length s)) (< seen (long n)))
-                    (let [c (.charAt s i)]
-                      (.append sb c)
-                      (recur (inc i) (if (Character/isWhitespace c) seen (inc seen))))
-                    seen))))
+              (loop [i 0, seen seen]
+                (if (and (< i (.length s)) (< seen (long n)))
+                  (let [c (.charAt s i)
+                        c (char (if (Character/isSpaceChar c) \space c))]
+                    (.append sb c)
+                    (recur (inc i) (if (Character/isWhitespace c) seen (inc seen))))
+                  seen)))
             (walk [seen node]
               (cond
                 (>= (long seen) (long n)) (reduced seen)

@@ -535,6 +535,15 @@
       (is (= {"14" ["Exhibits and Financial Statement Schedules" "List."]}
              (items-of (html "<p>Item 14. Exhibits and Financial Statement Schedules</p><p>List.</p>")))))))
 
+(deftest thin-space-headings-test
+  (testing "a thin or other special space after Item"
+    (doseq [space ["&#8201;" "&#8194;" "&#8239;" "&nbsp;"]]
+      (is (= {"5.02" ["Departure of Directors" "The director left."]
+              "9.01" ["Financial Statements and Exhibits" "None."]}
+             (items-of (html (str "<p>Item" space "5.02 Departure of Directors</p>") "<p>The director left.</p>"
+                             (str "<p>Item" space "9.01" space "Financial Statements and Exhibits</p>") "<p>None.</p>")
+                       :form "8-K"))))))
+
 (deftest split-headings-test
   (testing "a heading over several elements has its whole title, and the text begins after it"
     (doseq [heading ["<div><span>Item 1A.</span><span>Risk Factors.</span></div>"
