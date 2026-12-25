@@ -6,7 +6,7 @@ All notable changes to edgarjure are documented here.
 
 ### Changed
 - The text of HTML filings keeps its paragraphs, in `e/text` and in the `:text` of `e/items` and `e/item`: a blank line between paragraphs, headings, list entries and other block elements, a line break for `<br>` and between table rows, a space between table cells. White space in the source counts as one space, except in `<pre>`, and non-breaking spaces are ordinary ones. Before, `e/items` put a single space between any two pieces of text and kept blank lines of the source, and `e/text` was one line in which neighbouring paragraphs could stick together. Code that relies on the old white space needs a look. In a check on 532 real filings (10-K and 10-Q, 1996 to 2009) every item has the same text as before, apart from white space and the fixes below. Plain-text filings are unchanged.
-- A sentence that runs over a page of an HTML filing is in one piece again, in `e/text` and `e/items`: the page number, the `Table of Contents` link and the page header that stood in the middle of it now follow it. Only where the second half begins with a lower-case word; nothing is left out. In 191 filings this puts some 2,850 sentences back together.
+- A sentence that runs over a page of an HTML filing is in one piece again, in `e/text` and `e/items`: the page number, the `Table of Contents` link and the page header that stood in the middle of it now follow it. Only where the second half begins with a lower-case word; nothing is left out. In 191 filings this puts some 2,830 sentences back together.
 - jsoup, the HTML parser under hickory, is now 1.18.3 instead of 1.9.2 of 2016.
 
 ### Fixed
