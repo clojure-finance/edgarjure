@@ -48,6 +48,9 @@
     (is (= "the 8th WidgetTM" (text-of "<p>the 8<sup>th</sup> Widget<sup>TM</sup></p>"))))
   (testing "raised numbers do not run into the text around them"
     (is (= "our 9 5/8% notes" (text-of "<p>our 9<sup>5</sup>/<sub>8</sub>% notes</p>")))
+    (is (= "33 1/3% and 8 7/8% notes" (text-of "<p>33<font size=1>1/3</font>% and 8<font size=1>7</font>/<font size=1>8</font>% notes</p>")))
+    (is (= "2001, 150,000 and 11/12/2008"
+           (text-of "<p>200<b>1</b>, 15<b>0,000</b> and 1<b>1/12/2008</b></p>")))
     (is (= "Total 1,234 1" (text-of "<p>Total 1,234<sup>1</sup></p>")))
     (is (= "liabilities 2 and" (text-of "<p>liabilities<sup>2</sup> and</p>")))
     (is (= "1 Includes" (text-of "<p><sup>1</sup>Includes</p>")))

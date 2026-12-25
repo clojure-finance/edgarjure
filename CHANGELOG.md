@@ -12,7 +12,7 @@ All notable changes to edgarjure are documented here.
 - Characters written as Windows-1252 codes, such as `&#146;` for an apostrophe, came out as invisible control characters (U+0080 to U+009F) in `e/text`, `e/items` and, dashes excepted, `e/tables`. They are now the quotes, dashes, bullets and signs they stand for. About three in four HTML 10-Ks of 2009 have some.
 - `e/tables` gave a euro sign written that way a column of its own; it now joins its number, as `$` does.
 - Item titles lose a dash written that way (`Item 1 &#151; Business`), and are no longer only that dash when the title is on the next line.
-- Words with a tag inside were split (`<font>O</font>ur` was `O ur`), and punctuation after one was set apart (`first , best`). Raised numbers still keep a space, so `9<sup>5</sup>/<sub>8</sub>%` is `9 5/8%`.
+- Words with a tag inside were split (`<font>O</font>ur` was `O ur`), and punctuation after one was set apart (`first , best`). Raised numbers and fractions still keep a space, so `9<sup>5</sup>/<sub>8</sub>%` is `9 5/8%`.
 - HTML comments, such as page-break marks left by filing software, are no longer part of the text.
 - A few paragraphs next to malformed tables appeared at the end of the document, and so in the wrong item.
 

@@ -130,6 +130,35 @@
                (and (not (digit? c))
                     (re-matches #"[-–—]|(?:\d{1,3}|[A-Za-z]|[ivxIVX]+)\." text)))))
 
+(defn- fraction-start?
+  "True for a text that starts with a proper fraction such as 7/8, but not
+   with a date."
+  [text]
+  (when-let [[_ n d] (re-find #"^(\d{1,2})\s?[/\u2044]\s?(2|3|4|5|8|16|32|64)(?![\d/])" text)]
+    (< (parse-long n) (parse-long d))))
+
+(defn- separate-fractions
+  "Sets a space between a whole number and a fraction of its own element,
+   \"33<font size=1>1/3</font>%\", which may be in several pieces."
+  [pieces]
+  (let [strings (filterv pieces (range (count pieces)))
+        text-at #(second (pieces (strings %)))]
+    (reduce (fn [out k]
+              (let [[break text] (pieces (strings k))]
+                (if (and (zero? break)
+                         (digit? (first text))
+                         (digit? (last (text-at (dec k))))
+                         (->> (range (inc k) (min (+ k 4) (count strings)))
+                              (map #(pieces (strings %)))
+                              (take-while (comp zero? first))
+                              (map second)
+                              (apply str text)
+                              fraction-start?))
+                  (assoc out (strings k) [1 text])
+                  out)))
+            pieces
+            (range 1 (count strings)))))
+
 ;;; ---------------------------------------------------------------------------
 ;;; Text of a tree
 ;;; ---------------------------------------------------------------------------
@@ -218,7 +247,7 @@
                       (run! #(walk % ctx) content)
                       (when break (raise break ctx)))))))]
       (walk tree {}))
-    (vec out)))
+    (separate-fractions (vec out))))
 
 (defn join-pieces
   "The text of consecutive pieces."
