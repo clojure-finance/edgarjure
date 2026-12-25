@@ -557,7 +557,7 @@
    :node-index. Page headers and headings with another item's title do not
    count (see tidy-headings; the latter may stay as a boundary without an
    :item-id). Deduplicates by taking the *last* match per item-id to skip
-   TOC entries. A match in a larger table (an exhibit list) only counts when
+   TOC entries, unless that one is out of place (see drop-strays). A match in a larger table (an exhibit list) only counts when
    the item has no other, and one in a list of items (a table of contents, a
    cross-reference index at the end) comes last (see mark-tables).
 
@@ -1027,7 +1027,9 @@
 
    Every item heading line delimits a section, whether requested or not, so
    a requested item's text never runs into the next item; page headers that
-   repeat a heading do not (see tidy-headings). With :parts? true
+   repeat a heading do not (see tidy-headings), nor do mentions of an item
+   within a sentence (see sentence-goes-on?) and headings out of place (see
+   drop-strays). With :parts? true
    (10-Q), ids are prefixed with the most recent PART heading (\"I-2\");
    :items-map is passed to resolve-letter-suffix. With :remove-tables? true,
    <TABLE> blocks are left out.
