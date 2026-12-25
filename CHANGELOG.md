@@ -4,6 +4,8 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+## [0.5.9] — 2026-12-25
+
 ### Fixed
 - In plain-text filings, `e/items` took a mention of an item for its heading when the mention begins a line within a sentence (`see` at the end of a line, `Item 6 (Selected Financial Data), and` on the next). The section around it then ended there, and a mention after the real section replaced it: an Item 5 had 122,583 characters instead of 2,374. Such a line is no longer a heading when the line right above it stops in the middle of a sentence. The same for `Part II` in a 10-Q, also in `Part II of this report`. In 2,617 real plain-text filings (10-K and 10-Q, 1996 to 2010) this changes 499 of 36,056 items, in 294 filings; the 7 items no longer found were mentions, not sections. Of Items 1, 1A and 7, 7 instead of 137 now end in the middle of a sentence.
 - A line such as `Item 7` or `Item 5. Other Events` in the list of 8-K reports at the end of a 10-K, in an exhibit or in a table (`Income before extraordinary` / `item 2,239,792`) replaced the section of that number, because the last heading of an item counts. Such a heading is now left out when it has another title, stands after items that come later, and an earlier one stands where the item belongs. An Item 7 had 168,098 characters from the end of the filing instead of its 72,675. This changes about 1.5% of plain-text filings of 1996 to 2006 and a few HTML ones; a second `Item 8` with the financial statements still counts.
@@ -432,7 +434,8 @@ Initial release.
 - HTTP layer: SEC User-Agent identity (`e/init!`), 10 requests/second rate limiter, in-memory TTL cache, retry with exponential backoff on 429/5xx.
 - Four unused dependencies (`next.jdbc`, `honeysql`, `sqlite-jdbc`, `datajure`) moved to an optional `:future` alias.
 
-[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.8...HEAD
+[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.9...HEAD
+[0.5.9]: https://github.com/clojure-finance/edgarjure/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/clojure-finance/edgarjure/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/clojure-finance/edgarjure/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/clojure-finance/edgarjure/compare/v0.5.5...v0.5.6
