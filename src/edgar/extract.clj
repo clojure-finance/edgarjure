@@ -928,6 +928,18 @@
     ["Consolidated Statement" "Consolidated Balance Sheet" "Balance Sheets" "Report of Independent" "Financial Statements"]
     [(re-find #"^\S+(?: \S+)?" label)]))
 
+(defn- unnamed-index-entries
+  "Like index-entries, for a filing whose index does not write \"Item\" either
+   (see edgar.pages/unnamed-entries). The titles must be those of the items."
+  [lines items-map]
+  (let [parts? (contains? items-map "I-1")]
+    (keep (fn [{:keys [part number title] :as entry}]
+            (let [item-id (cond-> number parts? (with-part part))
+                  labels [(items-map item-id) (earlier-labels item-id)]]
+              (when (and (items-map item-id) (titled-as? {:title title} labels))
+                (assoc entry :item-id item-id))))
+          (pages/unnamed-entries lines))))
+
 (defn- index-sections
   "Item id -> {:title :entry :pages :spans} for the items that a cross-reference
    index of the filing refers to by page, spans being [start end] positions in
@@ -939,7 +951,9 @@
    MD&A; else the numbers are first pages, and the last ones are not known."
   [flat-nodes pieces boundaries items-map]
   (let [range? (fn [{:keys [ranges]}] (some #(not= (first %) (second %)) ranges))
-        entries (index-entries flat-nodes pieces boundaries items-map)
+        entries (if (seq boundaries)
+                  (index-entries flat-nodes pieces boundaries items-map)
+                  (unnamed-index-entries (pages/lines pieces) items-map))
         entries (if (some #(and (mda-ids (:item-id %)) (range? %)) entries)
                   entries
                   (filter range? entries))]

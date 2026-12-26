@@ -56,7 +56,8 @@
 
 (defn- numbers-of
   "What a line can be as a page number, alone or with a page header or footer
-   (\"21\", \"- F-3 -\", \"18 Fifth Third Bancorp\", \"Apple Inc. | 25\"):
+   (\"21\", \"- F-3 -\", \"18 Fifth Third Bancorp\", \"22 2025 FORM 10-K\",
+   \"Apple Inc. | 25\"):
    {:page :frame}, frame being the text around the number."
   [text]
   (when (< (count text) 120)
@@ -67,7 +68,7 @@
       (distinct
        (keep identity
              [(found (re-matches #"((?:(?i:page)\s*)?[-–—\s]*)([A-Z]{1,2}-)?(\d{1,3})([-–—\s]*)" text))
-              (found (re-matches #"()()(\d{1,3})(\s+\D.*)" text))
+              (found (re-matches #"()()(\d{1,3})(\s+(?:\D|(?:19|20)\d\d\s+\p{L}).*)" text))
               (found (re-matches #"(.*[^\d\s,.$(].*?\s)([A-Z]{1,2}-)?(\d{1,3})()" text))])))))
 
 (defn- contents-link?
@@ -178,9 +179,11 @@
 
 (def ^:private last-pages
   "Pages at the end of a line, not after another number, except a year:
-   \"Consolidated Balance Sheets at December 31, 2007 and 2006 40\"."
+   \"Consolidated Balance Sheets at December 31, 2007 and 2006 40\", nor after
+   what else has a number: \"Refer to Item 10.\" A note may follow: \"304-306*\"."
   (re-pattern (str "(?:^|(?<=[\\s.…]))(?:(?<=\\b(?:19|20)\\d\\d\\s)|(?<![\\d,$]\\s))"
-                   "(" page-list ")\\s*[.;]?\\s*$")))
+                   "(?<!\\b(?i:items?|notes?|parts?|sections?|tables?|rules?|exhibits?|schedules?|forms?)\\s)"
+                   "(" page-list ")\\s*[.;*]*\\s*$")))
 
 (defn- ranges
   "\"19-20, F-3\" -> [[[\"\" 19] [\"\" 20]] [[\"F-\" 3] [\"F-\" 3]]]"
@@ -211,7 +214,7 @@
 
 (def ^:private bare-pages
   "A line of nothing but pages."
-  (re-pattern (str "(?:(?i:on\\s+)?(?i:pages?)\\s+)?" page-list "\\s*[.;]?\\s*")))
+  (re-pattern (str "(?:(?i:on\\s+)?(?i:pages?)\\s+)?" page-list "\\s*[.;*]*\\s*")))
 
 (defn- entry-lines
   "The lines of text that can belong to the entry of an item in an index: up
@@ -248,6 +251,37 @@
            :captions (mapv second (re-seq #"[“\"]([^“”\"]{4,200}?)[,.:]?[”\"]" (str/join "\n" entry)))
            :entry (str/join "\n" entry)})))))
 
+(defn unnamed-entries
+  "The entries of a cross-reference index that does not write \"Item\", as
+   Citigroup's: \"7A. Quantitative and Qualitative Disclosures About Market Risk
+   64-120, 165-169\". Maps of :part (\"I\", nil before the first), :number,
+   :title and what references gives. An entry may go on in the next lines."
+  [lines]
+  (let [texts (->> (map :text lines)
+                   (drop-while #(not (re-find #"(?i)^\W*form 10-[KQ] cross.?reference index\W*$" %)))
+                   rest
+                   (take 120))
+        rows (reduce (fn [rows text]
+                       (if (str/ends-with? (or (peek rows) "") ",")
+                         (conj (pop rows) (str (peek rows) " " text))
+                         (conj rows text)))
+                     [] texts)]
+    (:out
+     (reduce (fn [{:keys [part] :as acc} row]
+               (if-let [[_ part] (re-find #"^(?i:part)\s+([IVX]+)\b" row)]
+                 (assoc acc :part part)
+                 (let [[_ number entry] (re-find #"^(\d{1,2}[A-C]?)\.\s+(.*)" row)
+                       found (when number (line-references entry))]
+                   (cond-> acc
+                     found (update :out conj {:part part
+                                              :number number
+                                              :title (str/trim (str/replace entry (re-pattern (str "\\s*" page-list "\\s*[.;*]*\\s*$")) ""))
+                                              :ranges (vec found)
+                                              :captions []
+                                              :entry entry})))))
+             {:part nil :out []}
+             rows))))
+
 (defn- page<= [[prefix-a a] [prefix-b b]] (and (= prefix-a prefix-b) (<= a b)))
 
 (defn merge-ranges
@@ -282,9 +316,16 @@
 (defn- lines-within [lines {:keys [start end]}]
   (filter #(and (<= start (:start %)) (< (:start %) end)) lines))
 
+(defn- heading-text
+  "What can be a heading in a line: all of a short one, or the capitals that
+   begin a paragraph: \"RISK FACTORS. The following discussion ...\"."
+  [text]
+  (or (second (re-find #"^(\p{Lu}[^\p{Ll}]{3,150}?)[.:]\s+\p{Lu}\p{L}*\s\p{Ll}" text))
+      (when (< (count text) 250) text)))
+
 (defn heading-position
   "The position of the first line within span that is one of the captions, or
-   nil. Of two long ones, one may be the beginning of the other
+   begins with it in capitals (see heading-text), or nil. Of two long ones, one may be the beginning of the other
    (\"Management's Discussion and Analysis\"). Lines that end in a number are
    entries of a table of contents."
   [lines span captions]
@@ -295,10 +336,10 @@
                                 (or (str/starts-with? line %) (str/starts-with? % line))))
                       captions))]
     (some (fn [{:keys [text] :as line}]
-            (when (and (< (count text) 250)
-                       (not (re-find #"\d\s*$" text))
-                       (same? (letters text)))
-              (:start line)))
+            (when-let [heading (heading-text text)]
+              (when (and (not (re-find #"\d\s*$" heading))
+                         (same? (letters heading)))
+                (:start line))))
           (lines-within lines span))))
 
 (defn names?

@@ -45,6 +45,9 @@
                              (str/join "\n" (repeat 10 "The Board of Directors authorized the repurchase of common stock.")))))))
   (testing "no references"
     (doseq [text ["" "None" "*" "None\nExecutive Officers of the Bancorp 92-93"
+                  ;; the number of something else (JPMorgan)
+                  "Refer to Item 10."
+                  "See Note 12"
                   ;; another document
                   "Incorporated by reference to the Company's Annual Report on Page 42."
                   "See pages 34 through 44 of the 2007 Annual Report to Shareholders."
@@ -99,7 +102,8 @@
 (deftest cross-reference-index-test
   (doseq [footer [str #(str "- " % " -") #(str "Page " %)
                   #(if (even? %) (str % " Fifth Third Bancorp") (str "Fifth Third Bancorp " %))
-                  #(str "Apple Inc. | 2026 Form 10-K | " %)]]
+                  #(str "Apple Inc. | 2026 Form 10-K | " %)
+                  #(if (even? %) (str % " 2025 FORM 10-K") (str "2025 FORM 10-K " %))]]
     (testing (footer 7)
       (let [r (items (filing footer entries))
             text #(str/replace (get-in r [% :text]) #"\n+" " / ")]
@@ -143,6 +147,28 @@
         r (items html)]
     (is (= "Management’s Discussion and Analysis\n\nText c.\n\n4\n\nText d." (get-in r ["7" :text])))
     (is (= "Risk Factors\n\nText f." (get-in r ["1A" :text])))))
+
+(deftest run-in-heading-test
+  (testing "a heading in capitals that begins a paragraph (GE)"
+    (let [html (str/replace (filing str entries) "<p>RISK FACTORS</p><p>Demand"
+                            "<p>RISK FACTORS. The following may happen. Demand")]
+      (is (str/starts-with? (get-in (items html) ["1A" :text]) "RISK FACTORS. The following may happen."))
+      (is (str/ends-with? (get-in (items html) ["7" :text]) "Costs fell.")))))
+
+(deftest unnamed-index-test
+  (testing "an index that does not write \"Item\", with an entry in two lines (Citigroup)"
+    (let [row #(str "<tr><td>" %1 "</td><td>" %2 "</td></tr>")
+          html (str/replace (filing str []) "<table></table>"
+                            (str "<p>FORM 10-K CROSS-REFERENCE INDEX</p><table>" (row "Item Number" "Page") (row "Part I" "")
+                                 (row "1A. Risk Factors" "5–6") (row "1B. Unresolved Staff Comments" "Not Applicable")
+                                 (row "2. Properties" "6*") (row "Part II" "")
+                                 (row "7. Management’s Discussion and Analysis of Financial Condition and Results of Operations" "2–3,")
+                                 (row "" "5") (row "8. Other Matters" "8–9") "</table>"))
+          r (items html)]
+      (is (= {"1A" "5-6" "2" "6" "7" "2-3, 5"} (update-vals r :pages))
+          "8 has the title of another item")
+      (is (= "Management’s Discussion and Analysis of Financial Condition and Results of Operations" (get-in r ["7" :title])))
+      (is (= "Properties\n\nWe own a plant.\n\nLegal Proceedings\n\nWe were sued." (get-in r ["2" :text]))))))
 
 (deftest unreliable-index-test
   (testing "pages of another document: the items are not on them"

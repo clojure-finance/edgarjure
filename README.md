@@ -272,7 +272,7 @@ Every map these functions return works directly with `e/html`, `e/text`, `e/item
 (e/items (e/filing "AAPL" :form "8-K"))
 ;=> e.g. {"2.02" {:title "..." :text "..." ...} "9.01" {...}}
 
-;; Some filings, mostly of banks, have no item headings, only an index of the pages
+;; Some filings (Intel, GE, Citigroup, other banks) have no item headings, only an index of the pages
 ;; of each item. Their items have the text of those pages, and say so:
 ;=> {"7" {:title "Management's Discussion..." :text "..." :method :cross-reference-index
 ;         :pages "18-49" :index-entry "18-49"}}
@@ -636,7 +636,7 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (339 tests, 1992 assertions, no network)
+# Run offline unit tests (341 tests, 2010 assertions, no network)
 clj -M:test
 
 # Run live integration tests (36 tests, 186 assertions; manual only, requires network)
