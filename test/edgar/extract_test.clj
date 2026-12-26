@@ -757,6 +757,33 @@
     (is (= {"6" [nil "Income rose."] "7" [nil "Sheets."]}
            (filed-as (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["7" "Financial Statements" "Sheets."]]) "10-KSB"))))))
 
+(deftest contents-with-other-numbers-than-the-body-test
+  (let [contents [["1" "Business"] ["5" "Market for Common Equity"] ["6" "Selected Financial Data"] ["7" "Management's Discussion and Analysis"] ["8" "Financial Statements"]]
+        body [["1" "Business" "We are a bank."] ["5" "Market for Common Equity" "Our stock is listed."] ["5" "Selected Financial Data" "Five years."]
+              ["6" "Management's Discussion and Analysis" "Income rose."] ["8" "Financial Statements" "Balance sheets."]]
+        lines (fn [items] (str/join (map (fn [[id title text]] (str "ITEM " id ". " title "\n\n" (when text (str text "\n\n")))) items)))
+        expected {"1" [nil "We are a bank."] "5" [nil "Our stock is listed."] "6" ["5" "Five years."] "7" ["6" "Income rose."] "8" [nil "Balance sheets."]}]
+    (testing "Item 6 is the MD&A in the body only, and Item 5 is there twice"
+      (is (= expected (filed-as (sections-of (html-items (concat (map #(conj % "") contents) body)) "10-K"))))
+      (is (= expected (filed-as (sections-of (str (lines contents) (lines body)) "10-K")))))
+    (testing "other numbers in the contents only"
+      (is (= {"6" [nil "Five years."] "7" [nil "Income rose."]}
+             (filed-as (sections-of (html-items [["6" "Management's Discussion and Analysis" ""] ["7" "Financial Statements" ""]
+                                                 ["6" "Selected Financial Data" "Five years."] ["7" "Management's Discussion and Analysis" "Income rose."]])
+                                    "10-K")))))))
+
+(deftest items-that-want-the-same-number-test
+  (testing "Classic Bancshares 2003: 13 are the exhibits, 14 the controls, 15 the fees"
+    (is (= {"7" ["6" "Income rose."] "15" ["13" "The list."] "9A" ["14" "Effective."] "14" ["15" "The fees."]}
+           (filed-as (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["13" "Exhibits" "The list."]
+                                               ["14" "Controls and Procedures" "Effective."] ["15" "Principal Accountant Fees" "The fees."]])
+                                  "10-K")))))
+  (testing "one number for two items"
+    (is (= {"7" ["6" "Income rose."] "11" ["10" "Paid."] "12" ["10" "The owners."] "13" ["12" "None."]}
+           (filed-as (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["10" "Executive Compensation" "Paid."]
+                                               ["10" "Security Ownership" "The owners."] ["12" "Certain Relationships" "None."]])
+                                  "10-K"))))))
+
 (deftest comments-in-headings-test
   (testing "Continental Airlines 2010: a comment is not the title"
     (is (= {"1" {:title "Business." :text "We fly." :method :html-heading-boundaries}}

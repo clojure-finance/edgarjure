@@ -580,33 +580,59 @@
        (re-find item-pattern)
        peek))
 
-(defn- renumbering
-  "Item id in the filing -> usual id, for a 10-K whose titles belong to other
-   numbers, else nil. headings are all those found, the table of contents
-   included, with :item-id and :below, the text that begins with the heading.
-   An item is the one that the title of its last heading names, the heading
-   that counts, unless one of its headings has the usual title of the number.
-   The MD&A must be one of them, or three items; one number may be a mistake.
-   An item without a known title keeps its number, or, when that is taken,
-   moves as far as the item before it. nil also when two items would get the
-   same id, and for a 10-Q filed as a 10-K, whose Item 2 is the MD&A."
+(defn- contents-size
+  "The number of headings before those of the body: before the last run of the
+   first item. 0 without a table of contents."
   [headings]
-  (let [titles (->> headings
-                    (filter #(item-order (:item-id %)))
-                    (map (fn [{:keys [item-id title below]}]
-                           [item-id (or (titled-item title)
-                                        (titled-item (after-item-number below)))]))
-                    (reduce (fn [m [id named]] (update m id (fnil conj []) named)) {}))
-        titles (update-vals titles #(vec (remove nil? %)))
-        own? (fn [id] (some #{id} (titles id)))
-        official? (fn [id] (some (other-numbers id #{}) (titles id)))
-        named (fn [id] (last (titles id)))
-        moved (into {} (for [id (keys titles)
-                             :when (and (named id) (not (own? id)) (not (official? id)) (not (own? (named id))))]
-                         [id (named id)]))]
+  (let [runs (partition-by :item-id headings)
+        first-id (first (sort-by item-order (filter item-order (map :item-id headings))))
+        before (->> (reverse runs)
+                    (drop-while #(not= first-id (:item-id (first %))))
+                    rest)]
+    (reduce + 0 (map count before))))
+
+(defn- moved-items
+  "Item id in the filing -> usual id, of the items whose titles belong to other
+   numbers. titles has the items that the headings of each id name, in document
+   order. The last one counts, unless it is that of another id; an item with
+   its usual title, or one that the number has also stood for, is left out."
+  [titles]
+  (let [own? (fn [id] (some #{id} (titles id)))
+        names (into {} (for [id (keys titles)
+                             :when (not (or (own? id) (some (other-numbers id #{}) (titles id))))
+                             :let [named (distinct (remove own? (rseq (titles id))))]
+                             :when (seq named)]
+                         [id named]))
+        {single true several false} (group-by #(= 1 (count (val %))) names)]
+    (reduce (fn [moved [id named]]
+              (if-let [n (first (remove (set (vals moved)) named))]
+                (assoc moved id n)
+                moved))
+            (into {} (map (fn [[id [n]]] [id n])) single)
+            several)))
+
+(defn- renumbering
+  "Item id in the filing -> usual id, for headings of a 10-K (with :item-id
+   and :named, the item of the title) that belong to other numbers, else nil.
+   The MD&A must be one of the moved items, or there must be three; one number
+   may be a mistake. An item without a known title keeps its number, or, when
+   that is taken, moves as far as the item before it. nil also when two items
+   would get the same id, and for a 10-Q filed as a 10-K, whose Item 2 is the
+   MD&A."
+  [headings]
+  (let [titles (reduce (fn [m {:keys [item-id named]}]
+                         (update m item-id (fnil into []) (when named [named])))
+                       {} (filter #(item-order (:item-id %)) headings))
+        moved (moved-items titles)]
     (when (and (or (some #{"7"} (vals moved)) (<= 3 (count moved)))
                (not= "7" (moved "2")))
-      (let [taken (set (vals moved))
+      (let [;; Item 14 are the exhibits, but another item is the 14 now
+            moved (loop [moved moved]
+                    (if-let [id (some #(when (and (not (moved %)) (some (other-numbers % #{}) (titles %))) %)
+                                      (vals moved))]
+                      (recur (assoc moved id (peek (titles id))))
+                      moved))
+            taken (set (vals moved))
             number #(second (item-order %))
             shifted (fn [id]
                       (when-let [before (last (sort-by item-order (filter #(neg? (compare (item-order %) (item-order id)))
@@ -614,24 +640,40 @@
                         (str (+ (number id) (- (number (moved before)) (number before)))
                              (peek (item-order id)))))
             ids (into {} (for [id (keys titles)]
-                           [id (cond
-                                 (moved id) (moved id)
-                                 (not (taken id)) id
-                                 (official? id) (named id)
-                                 :else (shifted id))]))]
+                           [id (or (moved id) (if (taken id) (shifted id) id))]))]
         (when (and (every? some? (vals ids)) (apply distinct? (vals ids)))
           ids)))))
 
 (defn- renumber
-  "The headings with the usual ids of their items, see renumbering; the number
-   in the filing, when it is another one, is :filed-as. Only for the 10-K."
+  "The headings with the usual ids of their items; the number in the filing,
+   when it is another one, is :filed-as. Only for the 10-K. The body may have
+   other numbers than the table of contents. In a filing with numbers of its
+   own, a heading whose number is used twice goes by its title, when no other
+   number of the body has that. headings have :below, the text that begins with
+   the heading."
   [headings items-map]
-  (if-let [ids (when (= items-10k items-map) (renumbering headings))]
-    (mapv (fn [{:keys [item-id] :as h}]
-            (let [id (ids item-id item-id)]
-              (cond-> h (not= id item-id) (assoc :item-id id :filed-as item-id))))
-          headings)
-    headings))
+  (if-not (= items-10k items-map)
+    headings
+    (let [headings (mapv (fn [{:keys [title below] :as h}]
+                           (assoc h :named (or (titled-item title) (titled-item (after-item-number below)))))
+                         headings)
+          [contents body] (split-at (contents-size headings) headings)
+          all-ids (renumbering headings)
+          body-ids (or all-ids (when (seq contents) (renumbering body)))
+          numbers-of (update-vals (group-by :named body) #(set (map :item-id %)))
+          with-id (fn [{:keys [item-id] :as h} id]
+                    (cond-> h (not= id item-id) (assoc :item-id id :filed-as item-id)))]
+      (if-not body-ids
+        headings
+        (let [contents-ids (or all-ids (renumbering contents) {})]
+          (into (mapv #(with-id % (contents-ids (:item-id %) (:item-id %))) contents)
+                (map (fn [{:keys [item-id named] :as h}]
+                       (with-id h (if (and named (item-order item-id)
+                                           (= #{item-id} (numbers-of named))
+                                           (not (contains? (other-numbers item-id #{}) named)))
+                                    named
+                                    (body-ids item-id item-id)))))
+                body))))))
 
 (defn- within-sentence?
   "True for a <span> with other text before it in the same paragraph, such as
