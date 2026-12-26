@@ -4,6 +4,8 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+## [0.5.12] — 2026-12-26
+
 ### Changed
 - `e/items` and `e/item` return the items of a 10-K under their usual ids also when the filing numbers them in its own way, with `:original-id`, the number in the filing: the MD&A of Choice Hotels' 10-K for 2009 is Item 6 there, and now `"7"` with `:original-id "6"`. Before, `"7"` were its financial statements, and items such as `6A` and `8A` were missing. About one 10-K in a hundred is like that: some use the numbers of Form 10-KSB, others count on without an item they leave out (Item 4 in early 2010). The titles decide, those of the body when the table of contents has other numbers. They must put the MD&A, at least three items or two that belong together (Items 2 and 3 swapped) under other numbers, and the numbers stay when it is not clear which item is which. The numbers that Form 10-K itself had in earlier years (Item 14 for the exhibits or the controls) stay too, as do those of Form 10-Q in a filing that is one, or looks like one, but was filed as a 10-K.
 
@@ -487,7 +489,8 @@ Initial release.
 - HTTP layer: SEC User-Agent identity (`e/init!`), 10 requests/second rate limiter, in-memory TTL cache, retry with exponential backoff on 429/5xx.
 - Four unused dependencies (`next.jdbc`, `honeysql`, `sqlite-jdbc`, `datajure`) moved to an optional `:future` alias.
 
-[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.11...HEAD
+[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.12...HEAD
+[0.5.12]: https://github.com/clojure-finance/edgarjure/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/clojure-finance/edgarjure/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/clojure-finance/edgarjure/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/clojure-finance/edgarjure/compare/v0.5.8...v0.5.9
