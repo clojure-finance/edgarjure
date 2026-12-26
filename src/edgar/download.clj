@@ -2,6 +2,7 @@
   (:require [edgar.core :as core]
             [edgar.filings :as filings]
             [edgar.filing :as filing]
+            [edgar.schema :as schema]
             [babashka.fs :as fs]))
 
 ;;; ---------------------------------------------------------------------------
@@ -60,7 +61,8 @@
      {:status :skipped :accession-number \"...\"}
      {:status :error   :accession-number \"...\" :type ... :message \"...\"}"
   [ticker-or-cik dir & {:keys [form limit start-date end-date download-all? skip-existing?]
-                        :or {download-all? false skip-existing? false}}]
+                        :or {download-all? false skip-existing? false} :as opts}]
+  (schema/validate! schema/DownloadArgs (or opts {}))
   (try
     ;; realised up front: a failing submissions-chunk fetch then yields one
     ;; error envelope before any download, never midway through the results
@@ -104,7 +106,8 @@
      :parallelism - number of concurrent downloads (default 4)
    Returns a map of {ticker -> [result-maps]}"
   [tickers dir & {:keys [form limit start-date end-date parallelism download-all? skip-existing?]
-                  :or {parallelism 4 download-all? false skip-existing? false}}]
+                  :or {parallelism 4 download-all? false skip-existing? false} :as opts}]
+  (schema/validate! schema/DownloadBatchArgs (or opts {}))
   (let [download-one (fn [ticker]
                        [ticker
                         (download-filings! ticker dir
@@ -129,7 +132,8 @@
    Files (30-60 MB each) are written as fetched bytes and never enter the
    in-memory or disk HTTP caches."
   [start-year end-year dir & {:keys [type quarters]
-                              :or {type "company" quarters [1 2 3 4]}}]
+                              :or {type "company" quarters [1 2 3 4]} :as opts}]
+  (schema/validate! schema/DownloadIndexArgs (or opts {}))
   (doall
    (for [year (range start-year (inc end-year))
          q quarters

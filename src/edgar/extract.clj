@@ -2,6 +2,7 @@
   (:require [edgar.filing :as filing]
             [edgar.pages :as pages]
             [edgar.references :as references]
+            [edgar.schema :as schema]
             [edgar.text :as text]
             [clojure.string :as str]
             [hickory.core :as hickory]
@@ -1369,7 +1370,9 @@
                        13 when the item refers to it (default: false)
      :skip-existing? - skip if output file already exists (default: true)"
   [filing-seq output-dir & {:keys [items remove-tables? exhibit-13? skip-existing?]
-                            :or {remove-tables? false exhibit-13? false skip-existing? true}}]
+                            :or {remove-tables? false exhibit-13? false skip-existing? true}
+                            :as opts}]
+  (schema/validate! schema/BatchExtractArgs (or opts {}))
   (fs/create-dirs output-dir)
   (doall
    (for [f filing-seq

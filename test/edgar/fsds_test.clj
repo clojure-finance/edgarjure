@@ -1,5 +1,6 @@
 (ns edgar.fsds-test
   (:require [clojure.test :refer [deftest is testing]]
+            [edgar.core]
             [edgar.fsds :as fsds]
             [babashka.fs :as fs]
             [tech.v3.dataset :as ds])
@@ -20,7 +21,10 @@
                   (fn [& _] (throw (ex-info "HTTP 404 from SEC API"
                                             {:type :edgar.core/http-error :status 404
                                              :url (fsds/quarter-url 1997 1)})))]
-      (is (nil? (fsds/cached-quarter! 1997 1 :dir "/tmp/nonexistent-fsds"))))
+      (let [err (java.io.StringWriter.)]
+        (is (nil? (binding [*err* err]
+                    (fsds/cached-quarter! 1997 1 :dir "/tmp/nonexistent-fsds"))))
+        (is (re-find #"no FSDS file for 1997q1" (str err)))))
     ;; second call must not re-download (would throw a different error if tried)
     (with-redefs [fsds/download-quarter!
                   (fn [& _] (throw (ex-info "should not be called" {})))]
@@ -35,6 +39,22 @@
     (with-redefs [fsds/download-quarter! (fn [& _] "/tmp/fake-1998q2.zip")]
       (is (= "/tmp/fake-1998q2.zip"
              (fsds/cached-quarter! 1998 2 :dir "/tmp/nonexistent-fsds"))))))
+
+(deftest download-quarter-complete-file-test
+  (let [dir (str (java.nio.file.Files/createTempDirectory
+                  "edgarjure-fsds-test" (make-array java.nio.file.attribute.FileAttribute 0)))
+        files #(mapv (fn [^java.io.File f] (.getName f)) (.listFiles (java.io.File. dir)))]
+    (testing "a write that fails leaves no file that would pass for the quarter"
+      (with-redefs [edgar.core/edgar-get-bytes (fn [_] (.getBytes "zip"))
+                    fs/write-bytes (fn [& _] (throw (java.io.IOException. "disk full")))]
+        (is (thrown? java.io.IOException (fsds/download-quarter! 2024 1 dir)))
+        (is (= [] (files)))))
+    (testing "a complete download is there under its name only"
+      (with-redefs [edgar.core/edgar-get-bytes (fn [_] (.getBytes "zip"))]
+        (is (= (str dir "/2024q1.zip") (fsds/download-quarter! 2024 1 dir)))
+        (is (= ["2024q1.zip"] (files)))
+        (is (= "zip" (slurp (str dir "/2024q1.zip"))))))
+    (run! #(.delete ^java.io.File %) (reverse (file-seq (java.io.File. dir))))))
 
 (defn- write-fake-fsds-zip! [path]
   (with-open [zos (ZipOutputStream. (FileOutputStream. (str path)))]

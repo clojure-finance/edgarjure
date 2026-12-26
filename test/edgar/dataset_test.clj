@@ -19,11 +19,18 @@
 (deftest multi-company-facts-all-tickers-fail
   (testing "returns empty dataset when every ticker throws"
     (with-redefs [edgar.company/company-cik (fn [_] (throw (ex-info "not found" {})))]
-      (let [result (dataset/multi-company-facts ["BADINPUT" "ALSOBAD"])]
-        (is (= 0 (ds/row-count result)))))))
+      (let [result (binding [*err* (java.io.StringWriter.)]
+                     (dataset/multi-company-facts ["BADINPUT" "ALSOBAD"]))]
+        (is (= 0 (ds/row-count result)))
+        (is (= ["BADINPUT" "ALSOBAD"] (map :ticker (:failed (meta result))))))))
+  (testing "a missing identity is no failure of a ticker: it throws"
+    (with-redefs [edgar.company/company-cik
+                  (fn [_] (throw (ex-info "no identity" {:type :edgar.core/missing-identity})))]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"no identity"
+                            (dataset/multi-company-facts ["AAPL"]))))))
 
 (deftest multi-company-facts-partial-failure
-  (testing "returns rows only for tickers that succeed; failed tickers are skipped"
+  (testing "returns rows only for tickers that succeed; failed tickers are reported"
     (with-redefs [edgar.company/company-cik (fn [t] t)
                   edgar.xbrl/get-facts-dataset
                   (fn [cik & _]
@@ -34,10 +41,23 @@
                                       :fy 2023 :fp "FY" :form "10-K"
                                       :filed "2024-01-15" :frame "CY2023Q4I"
                                       :label "Assets" :description "Total assets"}])
-                      (throw (ex-info "fetch failed" {}))))]
-      (let [result (dataset/multi-company-facts ["GOOD" "BAD"])]
-        (is (= 1 (ds/row-count result)))
-        (is (= ["GOOD"] (vec (get result :ticker))))))))
+                      (throw (ex-info "HTTP 404 from SEC API"
+                                      {:type :edgar.core/http-error :status 404}))))]
+      (doseq [as-of [nil "2024-06-30"]]
+        (let [err (java.io.StringWriter.)
+              result (binding [*err* err]
+                       (dataset/multi-company-facts ["GOOD" "BAD"] :as-of as-of))]
+          (is (= 1 (ds/row-count result)))
+          (is (= ["GOOD"] (vec (get result :ticker))))
+          (is (= [{:ticker "BAD" :type :edgar.core/http-error :status 404
+                   :message "HTTP 404 from SEC API"}]
+                 (:failed (meta result))))
+          (is (re-find #"1 of 2 companies left out of the panel: BAD \(HTTP 404" (str err)))))
+      (testing "nothing to report when every ticker succeeds"
+        (let [err (java.io.StringWriter.)
+              result (binding [*err* err] (dataset/multi-company-facts ["GOOD"]))]
+          (is (nil? (:failed (meta result))))
+          (is (= "" (str err))))))))
 
 (deftest multi-company-facts-as-of-dedup-test
   (let [restated [{:taxonomy "us-gaap" :concept "Assets" :unit "USD"

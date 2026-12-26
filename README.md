@@ -161,7 +161,7 @@ clj -M:clerk:nrepl
 
 ## The `edgar.api` Namespace
 
-`edgar.api` is the recommended entry point. Require it as `[edgar.api :as e]` and you have access to everything. The core query functions (company lookup, filings, statements, search, frames, panels, tables) validate their arguments with Malli at entry — bad inputs throw informative `ex-info` errors.
+`edgar.api` is the recommended entry point. Require it as `[edgar.api :as e]` and you have access to everything. The core query functions (company lookup, filings, statements, search, frames, panels, tables) validate their arguments with Malli at entry — bad inputs throw informative `ex-info` errors, and so does an unknown option (`:asof` → "should be spelled :as-of").
 
 ### Company Lookup
 
@@ -414,7 +414,7 @@ Two expense-classification questions cannot be answered from the companyfacts AP
 (e/disable-fsds!)                       ; turn off (cached quarter files are kept)
 ```
 
-FSDS operands apply to 10-K periods only. 10-Q queries never trigger FSDS downloads, and the annual rows they use for Q4/LTM are reclassified without FSDS, so a derived Q4 never mixes the two rule regimes.
+A lookup that fails throws, since the values would otherwise be those without FSDS; for a quarter that the SEC has not published yet, a warning is printed. FSDS operands apply to 10-K periods only. 10-Q queries never trigger FSDS downloads, and the annual rows they use for Q4/LTM are reclassified without FSDS, so a derived Q4 never mixes the two rule regimes.
 
 ### Industry Routing
 
@@ -426,6 +426,8 @@ Banks, insurers, and REITs use fundamentally different income statement line ite
 (e/income "SPG")                        ; auto-routes to REIT chains (SIC 6798)
 (e/income "JPM" :industry :standard)    ; force the generic chains
 ```
+
+When the SIC code cannot be read, the call throws rather than fall back to the generic chains; an explicit `:industry` skips the lookup.
 
 ### Concept Chains, Coverage, and Benchmarking
 
@@ -475,6 +477,13 @@ For bulk standardization work, `edgar.fsds` downloads the SEC Financial Statemen
 
 ;; Pivot long → wide: one row per [ticker end] for panel input, one column per concept
 (e/pivot some-facts-ds)
+```
+
+A company whose facts cannot be read (unknown ticker, no XBRL facts, HTTP error) is left out of the panel; a warning names it, and the metadata lists all of them:
+
+```clojure
+(:failed (meta (e/panel ["AAPL" "NOSUCH"] :concept "Assets")))
+;=> [{:ticker "NOSUCH" :type :edgar.company/unknown-ticker :message "Unknown ticker: NOSUCH"}]
 ```
 
 `e/pivot` keeps one value per cell: the longest window wins, then the latest `:filed`; 10-K quarterly-footnote rows (3/6/9-month windows) are dropped, so 10-K input pivots to annual values only. Units are never mixed — a concept reported in several units gets one `"<concept> (<unit>)"` column per unit. Columns: `:ticker` (panel input) and `:end`, then the concepts alphabetically.
@@ -593,7 +602,7 @@ Part of the gain comes from first-reported values: Compustat keeps what the fisc
 | Namespace | Role |
 |---|---|
 | `edgar.api` | Unified entry point — wraps all namespaces; core query functions Malli-validated |
-| `edgar.core` | HTTP client, in-memory caches (JSON: 5 min metadata / 1 hr XBRL; raw documents: 64 entries, 1 hr), opt-in cross-session disk cache, exponential backoff retry, Bucket4j rate limiter (10 req/s) |
+| `edgar.core` | HTTP client, in-memory caches (JSON: 5 min metadata / 1 hr XBRL; raw documents: 64 entries, 1 hr; both bounded in size), opt-in cross-session disk cache, timeouts, exponential backoff retry, Bucket4j rate limiter (9 req/s) |
 | `edgar.schema` | Malli schemas and the `validate!` helper used by the core `edgar.api` query functions |
 | `edgar.company` | Ticker↔CIK resolution, entity search, shaped metadata |
 | `edgar.filings` | Filing index queries, pagination for large filers, amendment handling, daily and quarterly master indexes, EFTS full-text search |
@@ -623,13 +632,13 @@ Part of the gain comes from first-reported values: Compustat keeps what the fisc
 - **Options as keywords or a single map** — `(e/income "AAPL" :form "10-Q")` and `(e/income "AAPL" {:form "10-Q"})` are equivalent
 - **Long-name aliases** — `e/income-statement`, `e/balance-sheet`, `e/cash-flow`, and `e/search-companies` are the same vars as their short names
 - **`:n` picks the nth item, 0-indexed** (`e/filing`, `e/tables`) — out of range returns nil, never an exception
-- **Invalid arguments throw** `ex-info` with `:type ::edgar.schema/invalid-args` — filing-content functions also check the filing map (`:cik` and `:accessionNumber`)
+- **Invalid arguments and unknown options throw** `ex-info` with `:type ::edgar.schema/invalid-args` — filing-content functions also check the filing map (`:cik` and `:accessionNumber`)
 
 ## Rate Limits and Caching
 
-SEC enforces a `User-Agent` header and a rate limit of ~10 requests/second. edgarjure handles both automatically: `e/init!` sets the header (a request made before it throws an error pointing to `e/init!`), and a Bucket4j token-bucket rate limiter paces requests. Failed requests retry with exponential backoff on 429/5xx (initial attempt plus up to 3 retries, sleeping 2s → 4s → 8s between attempts).
+SEC enforces a `User-Agent` header and a rate limit of ~10 requests/second. edgarjure handles both automatically: `e/init!` sets the header (a request made before it throws an error pointing to `e/init!`), and a Bucket4j rate limiter spaces requests evenly at 9 per second. Failed requests retry with exponential backoff on 429/5xx (initial attempt plus up to 3 retries, sleeping 2s → 4s → 8s between attempts), and so does one that gets no answer within 30 seconds. A whole request may take 10 minutes; bind `edgar.core/*read-timeout-ms*` and `edgar.core/*transfer-timeout-ms*` to change these limits (the latter for FSDS downloads over a slow connection).
 
-All HTTP responses are cached in memory: JSON for 5 minutes (metadata) or 1 hour (XBRL facts); raw documents (filing HTML, indexes) in a bounded cache (64 entries, 1 hour), so repeated content access on the same filing hits the network once. The 30–60 MB quarterly index files bypass the in-memory cache. For cross-session persistence — batch jobs, repeated research runs — enable the opt-in disk cache:
+All HTTP responses are cached in memory: JSON for 5 minutes (metadata) or 1 hour (XBRL facts); raw documents (filing HTML, indexes) in a bounded cache (64 entries, 1 hour), so repeated content access on the same filing hits the network once. Each of the two caches also stays within a share of the heap: with 4 GB, the facts of some 50 large companies fit, and a longer run fetches the earlier ones again. The 30–60 MB quarterly index files bypass the in-memory cache. For cross-session persistence — batch jobs, repeated research runs — enable the opt-in disk cache:
 
 ```clojure
 (e/enable-disk-cache!)          ; ~/.edgarjure/http-cache
@@ -646,7 +655,7 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (345 tests, 2057 assertions, no network)
+# Run offline unit tests (351 tests, 2150 assertions, no network)
 clj -M:test
 
 # Run live integration tests (36 tests, 186 assertions; manual only, requires network)

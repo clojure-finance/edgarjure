@@ -6,9 +6,12 @@
             [clojure.string :as str]
             [edgar.api :as e]
             [edgar.company]
+            [edgar.download :as download]
+            [edgar.extract :as extract]
             [edgar.filing :as filing]
             [edgar.filings]
-            [edgar.schema :as schema]))
+            [edgar.schema :as schema]
+            [edgar.validation :as validation]))
 
 ;;; ---------------------------------------------------------------------------
 ;;; items / item — "item-id → {:title :text :method}"
@@ -189,3 +192,55 @@
                    #(e/filing-by-accession "not-an-accession")]]
       (let [ex (try (thunk) nil (catch clojure.lang.ExceptionInfo ex ex))]
         (is (= ::schema/invalid-args (:type (ex-data ex))))))))
+
+(deftest unknown-options-test
+  (let [f {:cik "0000320193" :accessionNumber "0000320193-23-000106"}
+        error (fn [thunk] (try (thunk) nil (catch clojure.lang.ExceptionInfo ex ex)))]
+    (testing "an unknown option fails before any request, wherever options are taken"
+      (doseq [[fn-name thunk]
+              {"enable-disk-cache!" #(e/enable-disk-cache! :zzz 1)
+               "clear-disk-cache!" #(e/clear-disk-cache! :dir "/nonexistent" :zzz 1)
+               "enable-fsds!" #(e/enable-fsds! :zzz 1)
+               "search" #(e/search "apple" :zzz 1)
+               "filings" #(e/filings "AAPL" :zzz 1)
+               "filing" #(e/filing "AAPL" :zzz 1)
+               "latest-effective-filing" #(e/latest-effective-filing "AAPL" :zzz 1)
+               "filings-dataset" #(e/filings-dataset "AAPL" :zzz 1)
+               "search-filings" #(e/search-filings "climate" :zzz 1)
+               "daily-filings" #(e/daily-filings "2026-03-10" :zzz 1)
+               "quarterly-index" #(e/quarterly-index 2025 4 :zzz 1)
+               "items" #(e/items f :zzz 1)
+               "item" #(e/item f "7" :zzz 1)
+               "tables" #(e/tables f :zzz 1)
+               "facts" #(e/facts "AAPL" :zzz 1)
+               "frame" #(e/frame "Assets" "CY2023Q4I" :zzz 1)
+               "income" #(e/income "AAPL" :zzz 1)
+               "balance" #(e/balance "AAPL" :zzz 1)
+               "cashflow" #(e/cashflow "AAPL" :zzz 1)
+               "financials" #(e/financials "AAPL" :zzz 1)
+               "concepts-for" #(e/concepts-for :income :zzz 1)
+               "unmapped-concepts" #(e/unmapped-concepts :zzz 1)
+               "save-unmapped-concepts!" #(e/save-unmapped-concepts! :path "/nonexistent/x" :zzz 1)
+               "panel" #(e/panel ["AAPL"] :zzz 1)
+               "download-filings!" #(download/download-filings! "AAPL" "/tmp" :zzz 1)
+               "download-batch!" #(download/download-batch! ["AAPL"] "/tmp" :zzz 1)
+               "download-index!" #(download/download-index! 2020 2020 "/tmp" :zzz 1)
+               "batch-extract!" #(extract/batch-extract! [] "/tmp" :zzz 1)
+               "compare-to-benchmark" #(validation/compare-to-benchmark "AAPL" [] :zzz 1)}]
+        (let [ex (error thunk)]
+          (is (= ::schema/invalid-args (:type (ex-data ex))) fn-name)
+          (is (= {:zzz ["disallowed key"]} (:errors (ex-data ex))) fn-name))))
+    (testing "every function of edgar.api that takes options is in the list above"
+      (is (= 28 (->> (ns-publics 'edgar.api)
+                     vals
+                     (filter #(some (fn [args] (some #{'&} args)) (:arglists (meta %))))
+                     count))
+          "24 functions and 4 aliases: a new one needs a closed schema and a line above"))
+    (testing "a misspelled option gets a suggestion"
+      (is (= {:asof ["should be spelled :as-of"]}
+             (:errors (ex-data (error #(e/income "AAPL" :asof "2015-01-01"))))))
+      (is (re-find #"should be spelled :skip-existing\?"
+                   (ex-message (error #(download/download-filings! "AAPL" "/tmp" :skip-existing true))))))
+    (testing "an option that the function would ignore is unknown to it"
+      (is (some? (error #(e/balance "AAPL" :industry :bank))))
+      (is (some? (error #(e/financials "AAPL" :concepts [["A" "B"]])))))))

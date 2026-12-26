@@ -1,5 +1,6 @@
 (ns edgar.dataset
   (:require [clojure.string :as str]
+            [edgar.core :as core]
             [edgar.filings :as filings]
             [edgar.xbrl :as xbrl]
             [edgar.company :as company]
@@ -32,10 +33,25 @@
 ;;; Build a long-format panel dataset across multiple companies + concepts
 ;;; ---------------------------------------------------------------------------
 
+(defn- failure
+  "What multi-company-facts reports about a ticker that it leaves out."
+  [ticker e]
+  (let [{:keys [type status]} (ex-data e)]
+    (cond-> {:ticker ticker :type (or type :exception) :message (ex-message e)}
+      status (assoc :status status))))
+
+(defn- warn-failed! [failed n]
+  (util/warn! (count failed) " of " n " companies left out of the panel: "
+              (str/join ", " (map #(str (:ticker %) " (" (:message %) ")") (take 10 failed)))
+              (when (< 10 (count failed)) ", ...")
+              ". (:failed (meta panel)) has them all."))
+
 (defn multi-company-facts
   "Fetch XBRL facts for multiple tickers/CIKs and combine into a single dataset.
    Returns a long-format dataset with an additional :ticker column.
-   If a ticker fails (HTTP error, unknown CIK, etc.) it is skipped silently.
+   A ticker that fails (HTTP error, unknown ticker, no XBRL facts, etc.) is left
+   out; a warning on *err* names it, and the metadata of the dataset has it
+   under :failed as {:ticker :type :status :message}. A missing identity throws.
    If all tickers fail or tickers is empty, returns an empty dataset.
    Options:
      :concept   - string or collection of concept strings to keep (default all)
@@ -43,28 +59,35 @@
      :as-of     - \"YYYY-MM-DD\" string; exclude filings submitted after this date
                   and keep only the most recently filed observation per [ticker concept unit start end]"
   [tickers & {:keys [concept form as-of] :or {form "10-K"}}]
-  (let [rows (keep identity
-                   (for [ticker tickers]
-                     (try
-                       (let [cik (company/company-cik ticker)
-                             d (xbrl/get-facts-dataset cik
-                                                       :form form
-                                                       :concept concept
-                                                       :sort nil)]
-                         (ds/add-column d (ds/new-column :ticker (repeat (ds/row-count d) ticker))))
-                       (catch Exception _
-                         nil))))
+  (let [results (doall
+                 (for [ticker tickers]
+                   (try
+                     (let [cik (company/company-cik ticker)
+                           d (xbrl/get-facts-dataset cik
+                                                     :form form
+                                                     :concept concept
+                                                     :sort nil)]
+                       {:rows (ds/add-column d (ds/new-column :ticker (repeat (ds/row-count d) ticker)))})
+                     (catch Exception e
+                       (when (= ::core/missing-identity (:type (ex-data e))) (throw e))
+                       {:failed (failure ticker e)}))))
+        rows (keep :rows results)
+        failed (vec (keep :failed results))
         combined (if (seq rows)
                    (apply ds/concat rows)
-                   (ds/->dataset []))]
-    ;; the empty dataset has no :filed column, so the as-of filter would throw
-    (if (or (nil? as-of) (zero? (ds/row-count combined)))
-      combined
-      (->> (ds/rows combined {:nil-missing? true})
-           (filter #(util/filed-on-or-before? as-of %))
-           (util/latest-filed (juxt :ticker :concept :unit :start :end))
-           vec
-           ds/->dataset))))
+                   (ds/->dataset []))
+        ;; the empty dataset has no :filed column, so the as-of filter would throw
+        panel (if (or (nil? as-of) (zero? (ds/row-count combined)))
+                combined
+                (->> (ds/rows combined {:nil-missing? true})
+                     (filter #(util/filed-on-or-before? as-of %))
+                     (util/latest-filed (juxt :ticker :concept :unit :start :end))
+                     vec
+                     ds/->dataset))]
+    (if (seq failed)
+      (do (warn-failed! failed (count results))
+          (vary-meta panel assoc :failed failed))
+      panel)))
 
 (defn- annual-form? [form]
   (str/starts-with? (str form) "10-K"))

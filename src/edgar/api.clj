@@ -9,6 +9,7 @@
    - nth-style lookups (:n on e/filing and e/tables) return nil out of range, never throw
    - Sensible defaults for taxonomy (us-gaap), unit (USD), form (10-K)
    - :concept accepts a string or a collection of strings
+   - An unknown option throws (with a suggestion for a misspelled one)
    - Functions that return datasets always return tech.ml.dataset, never seq-of-maps"
   (:require [edgar.core :as core]
             [edgar.company :as company]
@@ -49,6 +50,7 @@
    Options: :dir, :ttl-json-ms, :ttl-raw-ms.
    Example: (e/enable-disk-cache!)"
   [& {:as opts}]
+  (schema/validate! schema/DiskCacheArgs (or opts {}))
   (core/enable-disk-cache! opts))
 
 (defn disable-disk-cache!
@@ -60,6 +62,7 @@
   "Delete all entries from the on-disk HTTP cache. Returns the number of
    entries removed. Options: :dir (defaults to the enabled/default dir)."
   [& {:as opts}]
+  (schema/validate! schema/DirArgs (or opts {}))
   (core/clear-disk-cache! opts))
 
 (defn disk-cache-stats
@@ -80,9 +83,13 @@
    apply to 10-K periods only: 10-Q queries never trigger quarter downloads
    (the annual rows they build for Q4/LTM derivation are reclassified
    without FSDS, so a derived Q4 never mixes the two rule regimes).
+   A lookup that fails throws (:type :edgar.financials/fsds-lookup-failed),
+   since the values would otherwise be those without FSDS. For a quarter that
+   the SEC has not published yet a warning is printed instead.
    Options: :dir.
    Example: (e/enable-fsds!)"
   [& {:as opts}]
+  (schema/validate! schema/DirArgs (or opts {}))
   (fsds/enable-cache! opts))
 
 (defn disable-fsds!
@@ -150,8 +157,8 @@
    Returns a vector of {:cik \"0000320193\" :name \"Apple Inc.\" :tickers [\"AAPL\"]}.
    Options:
      :limit - max results (default 10; the SEC endpoint returns at most 10)"
-  [query & {:keys [limit] :or {limit 10}}]
-  (schema/validate! schema/SearchArgs {:query query :limit limit})
+  [query & {:keys [limit] :or {limit 10} :as opts}]
+  (schema/validate! schema/SearchArgs (assoc opts :query query :limit limit))
   (company/search-companies query :limit limit))
 
 ;;; ---------------------------------------------------------------------------
@@ -175,13 +182,8 @@
                         (\"10-K/A\") returns the amendments themselves
                         regardless"
   [ticker-or-cik & {:keys [form start-date end-date limit include-amends?]
-                    :or {include-amends? false}}]
-  (schema/validate! schema/FilingsArgs {:ticker-or-cik ticker-or-cik
-                                        :form form
-                                        :start-date start-date
-                                        :end-date end-date
-                                        :limit limit
-                                        :include-amends? include-amends?})
+                    :or {include-amends? false} :as opts}]
+  (schema/validate! schema/FilingsArgs (assoc opts :ticker-or-cik ticker-or-cik))
   (filings/get-filings ticker-or-cik
                        :form form
                        :start-date start-date
@@ -198,11 +200,9 @@
                         amendments match too: :form \"10-K\" also returns
                         \"10-K/A\"); an amendment :form (\"10-K/A\") returns
                         the amendments themselves regardless"
-  [ticker-or-cik & {:keys [form n include-amends?] :or {form "10-K" n 0 include-amends? false}}]
-  (schema/validate! schema/FilingArgs {:ticker-or-cik ticker-or-cik
-                                       :form form
-                                       :n n
-                                       :include-amends? include-amends?})
+  [ticker-or-cik & {:keys [form n include-amends?] :or {form "10-K" n 0 include-amends? false}
+                    :as opts}]
+  (schema/validate! schema/FilingArgs (assoc opts :ticker-or-cik ticker-or-cik :form form))
   (nth (filings/get-filings ticker-or-cik :form form :include-amends? include-amends? :limit (inc n)) n nil))
 
 (defn latest-effective-filing
@@ -210,8 +210,8 @@
    If an amendment (e.g. 10-K/A) is newer than the original, it is returned instead.
    Options:
      :form - form type string (default \"10-K\")"
-  [ticker-or-cik & {:keys [form] :or {form "10-K"}}]
-  (schema/validate! schema/LatestEffectiveFilingArgs {:ticker-or-cik ticker-or-cik :form form})
+  [ticker-or-cik & {:keys [form] :or {form "10-K"} :as opts}]
+  (schema/validate! schema/LatestEffectiveFilingArgs (assoc opts :ticker-or-cik ticker-or-cik :form form))
   (filings/latest-effective-filing ticker-or-cik :form form))
 
 (defn filings-dataset
@@ -242,12 +242,8 @@
      :url             - archive URL of the matching document
    so results work with e/html, e/text, e/filing-by-accession. EFTS caps
    result offsets at 10,000."
-  [query & {:keys [forms start-date end-date limit] :or {limit 10}}]
-  (schema/validate! schema/SearchFilingsArgs {:query query
-                                              :forms forms
-                                              :start-date start-date
-                                              :end-date end-date
-                                              :limit limit})
+  [query & {:keys [forms start-date end-date limit] :or {limit 10} :as opts}]
+  (schema/validate! schema/SearchFilingsArgs (assoc opts :query query :limit limit))
   (filings/search-filings query
                           :forms forms
                           :start-date start-date
@@ -295,8 +291,8 @@
 
      ;; Works with java.time.LocalDate too
      (e/daily-filings (java.time.LocalDate/of 2026 3 10))"
-  [date & {:keys [form filter-fn]}]
-  (schema/validate! schema/DailyFilingsArgs {:date date :form form :filter-fn filter-fn})
+  [date & {:keys [form filter-fn] :as opts}]
+  (schema/validate! schema/DailyFilingsArgs (assoc opts :date date))
   (filings/get-daily-filings date :form form :filter-fn filter-fn))
 
 (defn quarterly-index
@@ -307,8 +303,8 @@
    Options:
      :form - keep only this exact form type (\"10-K\" excludes \"10-K/A\")
    Example: (e/quarterly-index 2025 4 :form \"10-K\")"
-  [year quarter & {:keys [form]}]
-  (schema/validate! schema/QuarterlyIndexArgs {:year year :quarter quarter :form form})
+  [year quarter & {:keys [form] :as opts}]
+  (schema/validate! schema/QuarterlyIndexArgs (assoc opts :year year :quarter quarter))
   (filings/get-quarterly-index year quarter :form form))
 
 ;;; ---------------------------------------------------------------------------
@@ -365,8 +361,8 @@
    10-Q ids carry their part: \"I-1\"..\"I-4\", \"II-1\"..\"II-6\" (\"I-2\" is MD&A);
    ids are normalized, so \"i 2\" also works."
   [filing-map & {:keys [only remove-tables? exhibit-13?]
-                 :or {remove-tables? false exhibit-13? false}}]
-  (schema/validate! schema/FilingMapArgs {:filing-map filing-map})
+                 :or {remove-tables? false exhibit-13? false} :as opts}]
+  (schema/validate! schema/ItemsArgs (assoc opts :filing-map filing-map))
   (extract/extract-items filing-map
                          :items only
                          :remove-tables? remove-tables?
@@ -379,8 +375,8 @@
    (e/item f \"7\")  => {:title \"Management's Discussion...\" :text \"...\" :method :html-heading-boundaries}
    (e/item f \"7\" :exhibit-13? true)"
   [filing-map item-id & {:keys [remove-tables? exhibit-13?]
-                         :or {remove-tables? false exhibit-13? false}}]
-  (schema/validate! schema/FilingMapArgs {:filing-map filing-map})
+                         :or {remove-tables? false exhibit-13? false} :as opts}]
+  (schema/validate! schema/ItemArgs (assoc opts :filing-map filing-map))
   (extract/extract-item filing-map item-id
                         :remove-tables? remove-tables?
                         :exhibit-13? exhibit-13?))
@@ -430,9 +426,9 @@
      ;; Specific table by index
      (e/tables f :n 0)
      (e/tables f :n 2)"
-  [filing-map & {:keys [n min-rows min-cols] :or {min-rows 2 min-cols 2}}]
-  (schema/validate! schema/TablesArgs {:filing-map filing-map :n n
-                                       :min-rows min-rows :min-cols min-cols})
+  [filing-map & {:keys [n min-rows min-cols] :or {min-rows 2 min-cols 2} :as opts}]
+  (schema/validate! schema/TablesArgs (assoc opts :filing-map filing-map
+                                             :min-rows min-rows :min-cols min-cols))
   (tables-ns/extract-tables filing-map :n n :min-rows min-rows :min-cols min-cols))
 
 (defn save!
@@ -568,8 +564,8 @@
      (e/facts \"AAPL\")
      (e/facts \"AAPL\" :concept \"Assets\")
      (e/facts \"AAPL\" :concept [\"Assets\" \"NetIncomeLoss\"] :form \"10-K\")"
-  [ticker-or-cik & {:keys [concept form]}]
-  (schema/validate! schema/FactsArgs {:ticker-or-cik ticker-or-cik :concept concept :form form})
+  [ticker-or-cik & {:keys [concept form] :as opts}]
+  (schema/validate! schema/FactsArgs (assoc opts :ticker-or-cik ticker-or-cik))
   (xbrl/get-facts-dataset (company/company-cik ticker-or-cik)
                           :concept concept
                           :form form))
@@ -590,8 +586,9 @@
    Example:
      (e/frame \"Assets\" \"CY2023Q4I\")
      (e/frame \"SharesOutstanding\" \"CY2023Q4I\" :unit \"shares\")"
-  [concept period & {:keys [taxonomy unit] :or {taxonomy "us-gaap" unit "USD"}}]
-  (schema/validate! schema/FrameArgs {:concept concept :period period :taxonomy taxonomy :unit unit})
+  [concept period & {:keys [taxonomy unit] :or {taxonomy "us-gaap" unit "USD"} :as opts}]
+  (schema/validate! schema/FrameArgs (assoc opts :concept concept :period period
+                                            :taxonomy taxonomy :unit unit))
   (xbrl/get-concept-frame concept period :taxonomy taxonomy :unit unit))
 
 ;;; ---------------------------------------------------------------------------
@@ -644,10 +641,8 @@
    per-share amounts are never differenced or summed (:val-q is the reported
    3-month value or nil, :val-ltm is nil)."
   [ticker-or-cik & {:keys [form shape as-of view industry concepts]
-                    :or {form "10-K" shape :long}}]
-  (schema/validate! schema/StatementArgs {:ticker-or-cik ticker-or-cik :form form :shape shape
-                                          :as-of as-of :view view :industry industry
-                                          :concepts concepts})
+                    :or {form "10-K" shape :long} :as opts}]
+  (schema/validate! schema/IncomeArgs (assoc opts :ticker-or-cik ticker-or-cik :form form :shape shape))
   (financials/income-statement ticker-or-cik :form form :shape shape :as-of as-of
                                :view view :industry industry
                                :concepts concepts))
@@ -674,9 +669,8 @@
                When set, only filings where :filed <= as-of-date are used
                (point-in-time / look-ahead-safe mode)."
   [ticker-or-cik & {:keys [form shape as-of view concepts]
-                    :or {form "10-K" shape :long}}]
-  (schema/validate! schema/StatementArgs {:ticker-or-cik ticker-or-cik :form form :shape shape
-                                          :as-of as-of :view view :concepts concepts})
+                    :or {form "10-K" shape :long} :as opts}]
+  (schema/validate! schema/StatementArgs (assoc opts :ticker-or-cik ticker-or-cik :form form :shape shape))
   (financials/balance-sheet ticker-or-cik :form form :shape shape :as-of as-of
                             :view view :concepts concepts))
 
@@ -701,9 +695,8 @@
    annual windows. 10-Q queries add :val-q and :val-ltm (share counts and
    per-share amounts are never differenced or summed)."
   [ticker-or-cik & {:keys [form shape as-of view concepts]
-                    :or {form "10-K" shape :long}}]
-  (schema/validate! schema/StatementArgs {:ticker-or-cik ticker-or-cik :form form :shape shape
-                                          :as-of as-of :view view :concepts concepts})
+                    :or {form "10-K" shape :long} :as opts}]
+  (schema/validate! schema/StatementArgs (assoc opts :ticker-or-cik ticker-or-cik :form form :shape shape))
   (financials/cash-flow ticker-or-cik :form form :shape shape :as-of as-of
                         :view view :concepts concepts))
 
@@ -721,9 +714,8 @@
                  All three statements use point-in-time deduplication
                  (every :view, including :as-reported)."
   [ticker-or-cik & {:keys [form shape as-of view industry]
-                    :or {form "10-K" shape :long}}]
-  (schema/validate! schema/StatementArgs {:ticker-or-cik ticker-or-cik :form form :shape shape
-                                          :as-of as-of :view view :industry industry})
+                    :or {form "10-K" shape :long} :as opts}]
+  (schema/validate! schema/FinancialsArgs (assoc opts :ticker-or-cik ticker-or-cik :form form :shape shape))
   (let [stmts (financials/get-financials ticker-or-cik :form form :shape shape :as-of as-of
                                          :view view :industry industry)]
     {:income (:income-statement stmts)
@@ -766,7 +758,8 @@
    Options:
      :industry - :standard (default) | :bank | :insurance | :reit (income only)
    Example: (e/concepts-for :income :industry :bank)"
-  [statement & {:keys [industry] :or {industry :standard}}]
+  [statement & {:keys [industry] :or {industry :standard} :as opts}]
+  (schema/validate! schema/ConceptsForArgs (or opts {}))
   (financials/concepts-for statement :industry industry))
 
 (defn reclass-rules
@@ -788,7 +781,8 @@
    Options:
      :top - only the n most frequent, as [concept info] pairs
    Grow chain coverage by reviewing this and extending the EDN concept files."
-  [& {:keys [top]}]
+  [& {:keys [top] :as opts}]
+  (schema/validate! schema/UnmappedConceptsArgs (or opts {}))
   (financials/unmapped-concepts :top top))
 
 (defn clear-unmapped-concepts!
@@ -801,7 +795,8 @@
    Options:
      :path - output file (default ~/.edgarjure/unmapped-concepts.edn)
    Returns the path written."
-  [& {:keys [path]}]
+  [& {:keys [path] :as opts}]
+  (schema/validate! schema/SaveUnmappedArgs (or opts {}))
   (financials/save-unmapped-concepts! :path path))
 
 ;;; ---------------------------------------------------------------------------
@@ -817,11 +812,14 @@
      :as-of   - \"YYYY-MM-DD\" string; point-in-time filter — excludes filings submitted
                 after this date and deduplicates per [ticker concept unit start end]
                 keeping the most recently filed observation available at that date
+   A company whose facts cannot be read (unknown ticker, no XBRL facts, HTTP
+   error) is left out: a warning names it, and (:failed (meta panel)) lists
+   {:ticker :type :status :message} for each.
    Example:
      (e/panel [\"AAPL\" \"MSFT\" \"GOOG\"] :concept [\"Assets\" \"NetIncomeLoss\"])
      (e/panel [\"AAPL\" \"MSFT\"] :concept \"Assets\" :as-of \"2022-01-01\")"
-  [tickers & {:keys [concept form as-of] :or {form "10-K"}}]
-  (schema/validate! schema/PanelArgs {:tickers tickers :concept concept :form form :as-of as-of})
+  [tickers & {:keys [concept form as-of] :or {form "10-K"} :as opts}]
+  (schema/validate! schema/PanelArgs (assoc opts :tickers tickers :form form))
   (dataset/multi-company-facts tickers :concept concept :form form :as-of as-of))
 
 (defn pivot

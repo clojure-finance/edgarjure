@@ -7,6 +7,13 @@
   (:import [java.time LocalDate]
            [java.time.temporal ChronoUnit]))
 
+(defn warn!
+  "Print a warning to *err*, for a result that is less than what was asked for
+   but no error."
+  [& msg]
+  (binding [*out* *err*]
+    (println (apply str "edgarjure: " msg))))
+
 (defn parse-date
   "Parse an ISO date (string, LocalDate or anything whose str is ISO).
    Returns nil for nil, blank or unparseable input."

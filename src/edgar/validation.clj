@@ -12,6 +12,7 @@
 
    Track :match-rate over time as concept files and identities improve."
   (:require [edgar.financials :as financials]
+            [edgar.schema :as schema]
             [edgar.util :as util]
             [tech.v3.dataset :as ds]))
 
@@ -61,7 +62,9 @@
                                      value-key date-tolerance-days]
                               :or {statement :income form "10-K"
                                    view :standardized tolerance 0.01
-                                   value-key :val date-tolerance-days 0}}]
+                                   value-key :val date-tolerance-days 0}
+                              :as opts}]
+  (schema/validate! schema/BenchmarkArgs (or opts {}))
   (let [stmt-fn (case statement
                   :income financials/income-statement
                   :balance financials/balance-sheet

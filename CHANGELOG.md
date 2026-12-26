@@ -4,6 +4,21 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+### Breaking
+- An unknown option throws instead of being ignored, with a suggestion for a misspelled one: `(e/income "AAPL" :asof "2015-01-01")` returned today's data without a word, and now fails with `:asof ["should be spelled :as-of"]`. This holds for every function of `edgar.api` and for `download-filings!`, `download-batch!`, `download-index!`, `batch-extract!` and `compare-to-benchmark`. An option that a function never used is unknown to it as well, such as `:industry` for `e/balance` or `:concepts` for `e/financials`.
+- Income statements throw when the SIC code of the company cannot be read. Before, the company was taken for an industrial one, and a bank lost most of its line items; `:industry` avoids the lookup.
+- With FSDS enabled, `:view :compustat` throws (`:type :edgar.financials/fsds-lookup-failed`) when a lookup fails, for example without a connection. Before, it returned the values that it gives without FSDS.
+
+### Added
+- `e/panel` reports the companies it leaves out (unknown ticker, no XBRL facts, HTTP error): a warning on `*err*` names them, and `(:failed (meta panel))` has a `{:ticker :type :status :message}` map for each. Before, they were missing without a sign. A missing identity throws.
+- A warning when the SEC has no FSDS file for a quarter (yet), so that its 10-Ks are reclassified without FSDS.
+- `edgar.core/*read-timeout-ms*` (30 s until the SEC begins its answer, then a retry) and `edgar.core/*transfer-timeout-ms*` (10 min for a whole request). Before, a server that did not answer blocked the caller for good.
+
+### Fixed
+- The rate limiter let up to 19 requests through in the first second; the SEC allows 10. It now spaces requests evenly, at 9 per second.
+- The in-memory caches are bounded by size, not only by the number of entries: each holds responses of up to a sixteenth of the maximum heap in all. The facts of 256 large companies would have taken more than 4 GB. A run over many companies therefore fetches the earlier ones again; enable the disk cache for that.
+- An FSDS download that is interrupted no longer leaves an incomplete zip file that later calls take for the quarter's file.
+
 ## [0.5.10] — 2026-12-26
 
 ### Added

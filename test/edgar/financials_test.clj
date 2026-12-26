@@ -753,8 +753,13 @@
     (testing "10-Q forms and a disabled cache produce no rows"
       (is (empty? (run "10-Q" [annual] :context (constantly ctx))))
       (is (empty? (run "10-K" [annual] :enabled? false :context (constantly ctx)))))
-    (testing "context lookup failures degrade to no rows"
-      (is (empty? (run "10-K" [annual] :context #(throw (ex-info "boom" {}))))))
+    (testing "a lookup that fails throws instead of giving the values without FSDS"
+      (let [ex (try (run "10-K" [annual] :context #(throw (ex-info "HTTP 503" {:status 503})))
+                    nil
+                    (catch clojure.lang.ExceptionInfo e e))]
+        (is (= {:type :edgar.financials/fsds-lookup-failed :cik "0000320193" :filed "2024-02-02"}
+               (ex-data ex)))
+        (is (= 503 (:status (ex-data (ex-cause ex)))))))
     (testing "a ruleset without an :fsds spec yields no aux fn"
       (is (nil? (make "0000320193" {:rules []}))))))
 
@@ -1436,3 +1441,12 @@
       (testing "single statements accept a nil :view too"
         (is (= 1 (ds/row-count (fin/balance-sheet "X" :view nil))))))
     (fin/clear-unmapped-concepts!)))
+
+(deftest failed-sic-lookup-throws-test
+  (testing "no fallback to the standard chains when the SIC code cannot be read"
+    (with-redefs [company/company-cik (fn [t] t)
+                  company/company-metadata (fn [_] (throw (ex-info "HTTP 503" {:status 503})))
+                  xbrl/get-facts-dataset (fn [& _] (ds/->dataset []))]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"HTTP 503" (fin/income-statement "X")))
+      (is (some? (fin/income-statement "X" :industry :standard)))
+      (is (some? (fin/balance-sheet "X"))))))

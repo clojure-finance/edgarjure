@@ -54,11 +54,12 @@
      ;; equals Compustat XRD exactly):
      (fsds/facts-for num adsh :qtrs 4 :tag \"FulfillmentExpense\")"
   (:require [edgar.core :as core]
+            [edgar.util :as util]
             [babashka.fs :as fs]
             [clojure.string :as str]
             [tech.v3.dataset :as ds])
   (:import [java.util.zip ZipFile]
-           [java.io BufferedReader InputStreamReader FileOutputStream]
+           [java.io BufferedReader InputStreamReader]
            [java.nio.charset StandardCharsets]
            [java.time LocalDate]))
 
@@ -71,16 +72,20 @@
 (defn download-quarter!
   "Download the FSDS zip for year/quarter into dir.
    Skips the download when the file already exists unless :force? is true.
-   Returns the path of the zip file.
+   Returns the path of the zip file, which only appears under its name once it
+   is complete.
 
    Note: these files are large (tens to hundreds of MB)."
   [year quarter dir & {:keys [force?]}]
   (let [out-file (fs/path dir (str year "q" quarter ".zip"))]
     (when (or force? (not (fs/exists? out-file)))
       (fs/create-dirs dir)
-      (let [bytes (core/edgar-get-bytes (quarter-url year quarter))]
-        (with-open [out (FileOutputStream. (str out-file))]
-          (.write out ^bytes bytes))))
+      (let [bytes (core/edgar-get-bytes (quarter-url year quarter))
+            tmp (fs/create-temp-file {:dir dir :prefix (str year "q" quarter "-") :suffix ".tmp"})]
+        (try
+          (fs/write-bytes tmp bytes)
+          (fs/move tmp out-file {:replace-existing true})
+          (finally (fs/delete-if-exists tmp)))))
     (str out-file)))
 
 (def ^:private table-names #{:sub :num :pre :tag})
@@ -227,7 +232,7 @@
 (defn cached-quarter!
   "Path of the year/quarter FSDS zip in the local cache, downloading it on
    first use. Returns nil when the quarter isn't published (404 remembered
-   for the session) or the cache is disabled and no :dir is given. Transient
+   for the session, with a warning) or the cache is disabled and no :dir is given. Transient
    failures (timeouts, 5xx, disk errors) rethrow WITHOUT marking the quarter
    missing, so a later call can retry."
   [year quarter & {:keys [dir]}]
@@ -239,7 +244,10 @@
           ;; edgar.core throws ex-info "HTTP <status> from SEC API" with
           ;; the status in its ex-data
           (if (= 404 (:status (ex-data e)))
-            (do (swap! missing-quarters conj [year quarter]) nil)
+            (do (swap! missing-quarters conj [year quarter])
+                (util/warn! "no FSDS file for " year "q" quarter
+                            "; the 10-Ks of that quarter are reclassified without it.")
+                nil)
             (throw e)))))))
 
 (defn- zip-entry-line-seq*

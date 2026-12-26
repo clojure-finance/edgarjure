@@ -194,11 +194,10 @@
 
 (defn- detect-industry
   "Look up the company's SIC code (submissions endpoint, cached) and route it.
-   Falls back to :standard when the lookup fails."
+   A lookup that fails throws: on the standard chains a bank would lose most of
+   its income statement without a sign of it."
   [ticker-or-cik]
-  (try
-    (industry-for-sic (:sic (company/company-metadata ticker-or-cik)))
-    (catch Exception _ :standard)))
+  (industry-for-sic (:sic (company/company-metadata ticker-or-cik))))
 
 (def ^:private statement-concept-maps
   "The one statement/industry -> EDN concept map table; concepts-for and the
@@ -742,6 +741,18 @@
         pb (util/parse-date b)]
     (boolean (and pa pb (<= (Math/abs (util/days-between pa pb)) (long tol))))))
 
+(defn- fsds-context
+  "edgar.fsds/annual-filing-context; a failure names the filing and the way out."
+  [cik filed]
+  (try
+    (fsds/annual-filing-context cik filed)
+    (catch Exception e
+      (throw (ex-info (str "FSDS lookup failed for the 10-K that CIK " cik " filed on " filed
+                           ": " (ex-message e)
+                           ". Try again, or turn FSDS off with (edgar.api/disable-fsds!).")
+                      {:type ::fsds-lookup-failed :cik cik :filed filed}
+                      e)))))
+
 (defn- fsds-aux-fn
   "Return (fn [form rows] aux-rows) injecting FSDS-derived operand rows for
    the reclassification pass, per the ruleset's :fsds spec:
@@ -757,8 +768,8 @@
        period whose filing is not found in FSDS gets no marker either way.
    Rows join period groups by copying [unit start end] from the statement's
    own rows (FSDS dates are month-end normalized, so matching is by ±10-day
-   proximity). Only fires for 10-K rows with the FSDS cache enabled; every
-   FSDS lookup failure degrades to no rows."
+   proximity). Only fires for 10-K rows with the FSDS cache enabled. A lookup
+   that fails throws, since the rules would give other values without it."
   [cik ruleset]
   (when-let [spec (:fsds ruleset)]
     (let [patterns (mapv (fn [[p l]] [(re-pattern p) l]) (:extension-labels spec))
@@ -782,8 +793,7 @@
                         ;; contexts are looked up lazily, at most once each
                         filings (->> (keep :filed prows) (map str) distinct sort
                                      (map (fn [filed]
-                                            [filed (delay (try (fsds/annual-filing-context cik filed)
-                                                               (catch Exception _ nil)))])))
+                                            [filed (delay (fsds-context cik filed))])))
                         base {:unit unit :start start :end end :form form :concept nil}
                         ext-rows (fn [filed ctx]
                                    (->> (:is-extension-values ctx)
