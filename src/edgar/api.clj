@@ -356,7 +356,7 @@
    Where the text matters, leave out the items that are only a reference:
    (remove (comp :refers-to val) items).
    A 10-K that numbers its items in its own way (MD&A as Item 6) has them
-   under their usual ids; :filed-as is the number in the filing.
+   under their usual ids; :original-id is the number in the filing.
    Options:
      :only           - set of item ids to extract e.g. #{\"7\" \"1A\"} (default all)
      :remove-tables? - leave the text of tables out, except rows that hold

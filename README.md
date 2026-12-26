@@ -285,8 +285,8 @@ Every map these functions return works directly with `e/html`, `e/text`, `e/item
 (remove (comp :refers-to val) (e/items f))   ; without them
 
 ;; About one 10-K in a hundred numbers its items in its own way (those of the old Form 10-KSB, or one less
-;; after an item left out). They have their usual ids, and :filed-as is the number in the filing:
-;=> {"7" {:title "Management's Discussion..." :text "..." :filed-as "6"}}
+;; after an item left out). They have their usual ids, and :original-id is the number in the filing:
+;=> {"7" {:title "Management's Discussion..." :text "..." :original-id "6"}}
 
 ;; Take the MD&A from the annual report in exhibit 13 (IBM, U.S. Bancorp, Wells Fargo; common in the 1990s)
 (e/item (e/filing "IBM" :form "10-K") "7" :exhibit-13? true)

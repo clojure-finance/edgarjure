@@ -646,7 +646,7 @@
 
 (defn- renumber
   "The headings with the usual ids of their items; the number in the filing,
-   when it is another one, is :filed-as. Only for the 10-K. The body may have
+   when it is another one, is :original-id. Only for the 10-K. The body may have
    other numbers than the table of contents. In a filing with numbers of its
    own, a heading whose number is used twice goes by its title, when no other
    number of the body has that. headings have :below, the text that begins with
@@ -662,7 +662,7 @@
           body-ids (or all-ids (when (seq contents) (renumbering body)))
           numbers-of (update-vals (group-by :named body) #(set (map :item-id %)))
           with-id (fn [{:keys [item-id] :as h} id]
-                    (cond-> h (not= id item-id) (assoc :item-id id :filed-as item-id)))]
+                    (cond-> h (not= id item-id) (assoc :item-id id :original-id item-id)))]
       (if-not body-ids
         headings
         (let [contents-ids (or all-ids (renumbering contents) {})]
@@ -734,7 +734,7 @@
    Part I and Part II items that share a number both survive. :items-map
    (the form's item labels) helps resolve-letter-suffix read glued all-caps
    headings; in a 10-K whose numbers are not the usual ones, :item-id is the
-   usual one and :filed-as that of the filing (see renumbering). With :pieces,
+   usual one and :original-id that of the filing (see renumbering). With :pieces,
    the text pieces of the nodes, mentions of an item or part within a sentence
    are left out (see within-sentence?)."
   ([flat-nodes] (find-item-boundaries flat-nodes {}))
@@ -1044,7 +1044,7 @@
   "[title body] of the item whose heading is at node-index: the title,
    completed if need be, and the pieces of text after it, up to end. The
    title is read from all-pieces, since pieces may lack the tables."
-  [pieces all-pieces {:keys [item-id filed-as title node-index body-start]} end items-map]
+  [pieces all-pieces {:keys [item-id original-id title node-index body-start]} end items-map]
   (let [head (->> (range node-index end)
                   (filter #(nth all-pieces %))
                   (take 20)
@@ -1056,7 +1056,7 @@
                   rest
                   vec)
         s (apply str (mapcat (fn [{:keys [break text]}] [(text/separators break) text]) head))
-        done (complete-title s (text/decode-c1 title) item-id (or filed-as item-id) items-map (= body-start (inc node-index)))]
+        done (complete-title s (text/decode-c1 title) item-id (or original-id item-id) items-map (= body-start (inc node-index)))]
     (if-not (:end done)
       [(:title done title) (subvec pieces (min body-start end) end)]
       (let [{:keys [index break text start]} (first (filter #(< (:end done) (:stop %)) head))]
@@ -1103,13 +1103,13 @@
         size (fn [start end]
                (reduce (fn [n i] (if (< n 5000) (+ n (count (second (nth pieces i)))) (reduced n)))
                        0 (range start end)))]
-    (keep (fn [[{:keys [item-id filed-as body-start] :as boundary} nxt]]
+    (keep (fn [[{:keys [item-id original-id body-start] :as boundary} nxt]]
             (let [end (min (:node-index nxt (count flat-nodes))
                            (or (table-end boundary) (count flat-nodes)))]
               (when (and (items-map item-id) (< body-start end) (< (size body-start end) 5000))
                 (let [[title body] (finish-heading pieces pieces boundary end items-map)]
                   (some-> (pages/references (text/join-pieces body) (nil? nxt))
-                          (assoc :item-id item-id :filed-as filed-as :title title))))))
+                          (assoc :item-id item-id :original-id original-id :title title))))))
           (partition-all 2 1 boundaries))))
 
 (defn- mda?
@@ -1189,9 +1189,9 @@
         (if (< (count (filter :sign? entries)) (max 2 (/ (count entries) 4)))
           {}
           (into {}
-                (map (fn [{:keys [item-id filed-as title ranges] :as entry}]
+                (map (fn [{:keys [item-id original-id title ranges] :as entry}]
                        [item-id {:title title
-                                 :filed-as filed-as
+                                 :original-id original-id
                                  :entry (:entry entry)
                                  :pages (pages/format-ranges ranges)
                                  :spans (vec (map-indexed #(span entry %1 %2) ranges))}]))
@@ -1242,16 +1242,16 @@
          all-count (count all-boundaries)
          indexed (index-sections flat all-pieces found (or (:items-map opts) {}))]
      (into (into {}
-                 (for [[item-id {:keys [title filed-as entry pages spans]}] indexed
+                 (for [[item-id {:keys [title original-id entry pages spans]}] indexed
                        :when (target-ids item-id)]
                    [item-id (cond-> {:title title
                                      :text (str/join "\n\n" (map (fn [[start end]] (text/join-pieces (subvec pieces start end))) spans))
                                      :method :cross-reference-index
                                      :pages pages
                                      :index-entry entry}
-                              filed-as (assoc :filed-as filed-as))]))
+                              original-id (assoc :original-id original-id))]))
            (keep-indexed
-            (fn [i {:keys [item-id filed-as] :as boundary}]
+            (fn [i {:keys [item-id original-id] :as boundary}]
               (when (and (target-ids item-id) (not (indexed item-id)))
                 (let [next-idx (when (< (inc i) all-count)
                                  (:node-index (nth all-boundaries (inc i))))
@@ -1260,9 +1260,9 @@
                       [title body] (finish-heading pieces all-pieces boundary end-idx items-map)
                       text (cond-> (text/join-pieces body) next-idx trim-part-heading)]
                   [item-id (merge {:title title :text text :method :html-heading-boundaries}
-                                  (when filed-as {:filed-as filed-as})
+                                  (when original-id {:original-id original-id})
                                   (when (str/blank? title)
-                                    (later-title text item-id (or filed-as item-id) items-map)))])))
+                                    (later-title text item-id (or original-id item-id) items-map)))])))
             all-boundaries)))))
 
 ;;; ---------------------------------------------------------------------------
@@ -1443,11 +1443,11 @@
                                                   (runs-on? text h)))))
                       (#(drop-strays % (or items-map {}))))]
      (into {}
-           (for [[{:keys [item-id filed-as title start end]} next-m] (partition-all 2 1 matches)
+           (for [[{:keys [item-id original-id title start end]} next-m] (partition-all 2 1 matches)
                  :when (target-ids item-id)]
              (let [body-end (if next-m (:start next-m) (count text))
                    head (subs text start (min body-end (+ end 1500)))
-                   done (complete-title head title item-id (or filed-as item-id) (or items-map {}) false)
+                   done (complete-title head title item-id (or original-id item-id) (or items-map {}) false)
                    title (:title done title)
                    column (index-column text (:start (first matches)) (if-let [e (:end done)] (+ start e) end) body-end)
                    body (cond-> (subs text (if-let [e (:end done)] (+ start e) end) body-end)
@@ -1457,7 +1457,7 @@
                [item-id (cond-> {:title title
                                  :text body
                                  :method :plain-text-regex}
-                          filed-as (assoc :filed-as filed-as)
+                          original-id (assoc :original-id original-id)
                           column (assoc :refers-to column))]))))))
 
 ;;; ---------------------------------------------------------------------------
@@ -1615,7 +1615,7 @@
 
    A few 10-Ks have item numbers of their own, such as those of Form 10-KSB,
    where Management's Discussion and Analysis is Item 6. When the titles show
-   that, the items have their usual ids (\"7\"), and :filed-as is the number in
+   that, the items have their usual ids (\"7\"), and :original-id is the number in
    the filing (\"6\").
 
    10-Q item ids carry their part: \"I-1\" ... \"I-4\", \"II-1\" ... \"II-6\"

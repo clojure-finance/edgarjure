@@ -714,8 +714,8 @@
    ["13" "Principal Accounting Fees and Services" "The fees."]
    ["14" "Exhibits and Financial Statement Schedules" "The list."]])
 
-(defn- filed-as [items]
-  (update-vals items (juxt :filed-as :text)))
+(defn- original-id [items]
+  (update-vals items (juxt :original-id :text)))
 
 (defn- html-items [items]
   (str "<html><body>"
@@ -732,30 +732,30 @@
                "8" ["7" "Balance sheets."] "9" ["8" "No changes."] "9A" ["8A" "They are effective."]
                "10" ["9" "The board."] "14" ["13" "The fees."] "15" ["14" "The list."]}]
     (testing "HTML"
-      (is (= usual (filed-as (sections-of (html-items shifted-items) "10-K"))))
-      (is (= {"7" ["6" "Income rose."]} (filed-as (sections-of (html-items shifted-items) "10-K" :items #{"7"})))))
+      (is (= usual (original-id (sections-of (html-items shifted-items) "10-K"))))
+      (is (= {"7" ["6" "Income rose."]} (original-id (sections-of (html-items shifted-items) "10-K" :items #{"7"})))))
     (testing "plain text"
-      (is (= usual (filed-as (sections-of (str/join (map (fn [[id title text]] (str "ITEM " id ". " (str/upper-case title) "\n\n" text "\n\n"))
-                                                         shifted-items))
-                                          "10-K"))))))
+      (is (= usual (original-id (sections-of (str/join (map (fn [[id title text]] (str "ITEM " id ". " (str/upper-case title) "\n\n" text "\n\n"))
+                                                            shifted-items))
+                                             "10-K"))))))
   (testing "a title split over elements and lines"
     (is (= ["6" "Income rose."]
-           (get (filed-as (sections-of (str "<html><body><p>Item 6. <b>M</b>anagement's\nDiscussion</p><p>Income rose.</p>"
-                                            "<p>Item 7. <b>F</b>inancial\nStatements</p><p>Sheets.</p></body></html>") "10-K"))
+           (get (original-id (sections-of (str "<html><body><p>Item 6. <b>M</b>anagement's\nDiscussion</p><p>Income rose.</p>"
+                                               "<p>Item 7. <b>F</b>inancial\nStatements</p><p>Sheets.</p></body></html>") "10-K"))
                 "7"))))
   (testing "a number without a known title moves along when its own is taken"
     (is (= {"7" ["6" "Income rose."] "8" ["7" "Sheets."]}
-           (filed-as (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["7" "Accounts" "Sheets."]]) "10-K")))))
+           (original-id (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["7" "Accounts" "Sheets."]]) "10-K")))))
   (testing "the numbers of Form 10-K at the time stay"
     (is (= {"7" [nil "Income rose."] "14" [nil "Effective."] "15" [nil "The fees."] "16" [nil "The list."]}
-           (filed-as (sections-of (html-items [["7" "Management's Discussion and Analysis" "Income rose."] ["14" "Controls and Procedures" "Effective."]
-                                               ["15" "Principal Accountant Fees" "The fees."] ["16" "Exhibits" "The list."]]) "10-K")))))
+           (original-id (sections-of (html-items [["7" "Management's Discussion and Analysis" "Income rose."] ["14" "Controls and Procedures" "Effective."]
+                                                  ["15" "Principal Accountant Fees" "The fees."] ["16" "Exhibits" "The list."]]) "10-K")))))
   (testing "one other title may be a mistake"
     (is (= #{"7" "12"}
            (set (keys (sections-of (html-items [["7" "Management's Discussion and Analysis" "Income rose."] ["12" "Executive Compensation" "Paid."]]) "10-K"))))))
   (testing "a 10-KSB has numbers of its own"
     (is (= {"6" [nil "Income rose."] "7" [nil "Sheets."]}
-           (filed-as (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["7" "Financial Statements" "Sheets."]]) "10-KSB"))))))
+           (original-id (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["7" "Financial Statements" "Sheets."]]) "10-KSB"))))))
 
 (deftest contents-with-other-numbers-than-the-body-test
   (let [contents [["1" "Business"] ["5" "Market for Common Equity"] ["6" "Selected Financial Data"] ["7" "Management's Discussion and Analysis"] ["8" "Financial Statements"]]
@@ -764,25 +764,25 @@
         lines (fn [items] (str/join (map (fn [[id title text]] (str "ITEM " id ". " title "\n\n" (when text (str text "\n\n")))) items)))
         expected {"1" [nil "We are a bank."] "5" [nil "Our stock is listed."] "6" ["5" "Five years."] "7" ["6" "Income rose."] "8" [nil "Balance sheets."]}]
     (testing "Item 6 is the MD&A in the body only, and Item 5 is there twice"
-      (is (= expected (filed-as (sections-of (html-items (concat (map #(conj % "") contents) body)) "10-K"))))
-      (is (= expected (filed-as (sections-of (str (lines contents) (lines body)) "10-K")))))
+      (is (= expected (original-id (sections-of (html-items (concat (map #(conj % "") contents) body)) "10-K"))))
+      (is (= expected (original-id (sections-of (str (lines contents) (lines body)) "10-K")))))
     (testing "other numbers in the contents only"
       (is (= {"6" [nil "Five years."] "7" [nil "Income rose."]}
-             (filed-as (sections-of (html-items [["6" "Management's Discussion and Analysis" ""] ["7" "Financial Statements" ""]
-                                                 ["6" "Selected Financial Data" "Five years."] ["7" "Management's Discussion and Analysis" "Income rose."]])
-                                    "10-K")))))))
+             (original-id (sections-of (html-items [["6" "Management's Discussion and Analysis" ""] ["7" "Financial Statements" ""]
+                                                    ["6" "Selected Financial Data" "Five years."] ["7" "Management's Discussion and Analysis" "Income rose."]])
+                                       "10-K")))))))
 
 (deftest items-that-want-the-same-number-test
   (testing "Classic Bancshares 2003: 13 are the exhibits, 14 the controls, 15 the fees"
     (is (= {"7" ["6" "Income rose."] "15" ["13" "The list."] "9A" ["14" "Effective."] "14" ["15" "The fees."]}
-           (filed-as (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["13" "Exhibits" "The list."]
-                                               ["14" "Controls and Procedures" "Effective."] ["15" "Principal Accountant Fees" "The fees."]])
-                                  "10-K")))))
+           (original-id (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["13" "Exhibits" "The list."]
+                                                  ["14" "Controls and Procedures" "Effective."] ["15" "Principal Accountant Fees" "The fees."]])
+                                     "10-K")))))
   (testing "one number for two items"
     (is (= {"7" ["6" "Income rose."] "11" ["10" "Paid."] "12" ["10" "The owners."] "13" ["12" "None."]}
-           (filed-as (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["10" "Executive Compensation" "Paid."]
-                                               ["10" "Security Ownership" "The owners."] ["12" "Certain Relationships" "None."]])
-                                  "10-K"))))))
+           (original-id (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["10" "Executive Compensation" "Paid."]
+                                                  ["10" "Security Ownership" "The owners."] ["12" "Certain Relationships" "None."]])
+                                     "10-K"))))))
 
 (deftest comments-in-headings-test
   (testing "Continental Airlines 2010: a comment is not the title"
