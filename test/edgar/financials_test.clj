@@ -991,6 +991,72 @@
                        (row asc606 q 24538.0 "2018-10-24" :form "10-Q")]
                       "Revenue" "2017-09-30" :form "10-Q" :view :compustat)))))))
 
+(deftest revenue-check-test
+  ;; a preferred tag that holds only a part of revenue (or a zero) does not
+  ;; displace the total that the same filing has under another tag
+  (let [contracts "RevenueFromContractWithCustomerExcludingAssessedTax"
+        incl-tax "RevenueFromContractWithCustomerIncludingAssessedTax"
+        filed "2024-02-15"
+        row (fn [[concept v & [filed-on form]]]
+              (fact concept "2023-01-01" "2023-12-31" v (or filed-on filed) :form (or form "10-K")))
+        revenue (fn [facts & {:as opts}]
+                  (with-redefs [company/company-cik (fn [t] t)
+                                xbrl/get-facts-dataset (fn [_ & _] (ds/->dataset (mapv row facts)))]
+                    (->> (ds/rows (fin/income-statement "X" (merge {:industry :standard} opts))
+                                  {:nil-missing? true})
+                         (filter #(= "Revenue" (:line-item %)))
+                         (mapv (juxt :val :method)))))]
+    (testing "a part of revenue gives way to the total, in every labeled view"
+      (doseq [view [:normalized :standardized :compustat]]
+        (is (= [[6038.0 :direct]] (revenue [[contracts 761.0] ["Revenues" 6038.0]] :view view))
+            (str view))))
+    (testing "so does a zero"
+      (is (= [[2816.0 :direct]] (revenue [["Revenues" 0.0] ["SalesRevenueNet" 2816.0]]))))
+    (testing ":as-reported keeps every tag"
+      (with-redefs [company/company-cik (fn [t] t)
+                    xbrl/get-facts-dataset
+                    (fn [_ & _] (ds/->dataset (mapv row [[contracts 761.0] ["Revenues" 6038.0]])))]
+        (is (= #{761.0 6038.0}
+               (set (:val (fin/income-statement "X" :industry :standard :view :as-reported)))))))
+    (testing "a total with some other income does not replace the preferred tag"
+      (is (= [[193.4 :direct]] (revenue [[contracts 193.4] ["Revenues" 202.8]]))))
+    (testing "gross profit plus cost confirms the preferred tag, however small"
+      (is (= [[70.0 :direct]] (revenue [[contracts 70.0] ["Revenues" 100.0]
+                                        ["GrossProfit" 30.0] ["CostOfRevenue" 40.0]]))))
+    (testing "or another one, however close"
+      (is (= [[100.0 :direct]] (revenue [[contracts 95.0] ["Revenues" 100.0]
+                                         ["GrossProfit" 30.0] ["CostOfRevenue" 70.0]]))))
+    (testing "but not a smaller one, whose gross profit is that of a side business"
+      (is (= [[589.0 :direct]] (revenue [["Revenues" 589.0] ["SalesRevenueGoodsNet" 61.0]
+                                         ["GrossProfit" 9.0] ["CostOfGoodsSold" 52.0]]))))
+    (testing "revenue including sales taxes is not taken for the total"
+      (is (= [[70.0 :direct]] (revenue [[contracts 70.0] [incl-tax 100.0]]))))
+    (testing "revenue below gross profit is no value; :standardized derives it"
+      (let [facts [["Revenues" 13.0] ["GrossProfit" 21.0] ["CostOfGoodsSold" 302.0]]]
+        (is (= [] (revenue facts)))
+        (is (= [[323.0 :derived]] (revenue facts :view :standardized)))))
+    (testing "a zero that nothing contradicts stays"
+      (is (= [[0.0 :direct]] (revenue [["Revenues" 0.0] ["OperatingIncomeLoss" -50.0]]))))
+    (testing "revenue below operating income stays when there is no other tag"
+      (is (= [[10.0 :direct]] (revenue [["Revenues" 10.0] ["OperatingIncomeLoss" 50.0]]))))
+    (testing "a restatement is not undone by the larger value of an older filing"
+      (is (= [[60.0 :direct]] (revenue [["SalesRevenueNet" 100.0 "2024-02-15"]
+                                        [contracts 60.0 "2025-02-15"]]))))
+    (testing "a part that later filings no longer have gives way to their total"
+      (is (= [[74.4 :direct]] (revenue [["Revenues" 29.4 "2024-08-08"]
+                                        ["SalesRevenueNet" 83.1 "2024-08-08"]
+                                        ["SalesRevenueNet" 74.4 "2026-08-09"]])))
+      (is (= [[83.1 :direct]] (revenue [["Revenues" 29.4 "2024-08-08"]
+                                        ["SalesRevenueNet" 83.1 "2024-08-08"]
+                                        ["SalesRevenueNet" 74.4 "2026-08-09"]]
+                                       :view :compustat))))
+    (testing "10-Q statements are checked too"
+      (is (= [[100.0 :direct]] (revenue [[contracts 20.0 filed "10-Q"] ["Revenues" 100.0 filed "10-Q"]]
+                                        :form "10-Q"))))
+    (testing "a chain of the caller's is taken as it is"
+      (is (= [[761.0 :direct]] (revenue [[contracts 761.0] ["Revenues" 6038.0]]
+                                        :concepts [["Revenue" contracts "Revenues"]]))))))
+
 ;;; ---------------------------------------------------------------------------
 ;;; Derived line items (imputation) — :view :standardized
 ;;; ---------------------------------------------------------------------------

@@ -452,6 +452,79 @@
                                 best))
                             group)])))))
 
+(def ^:private revenue-chains
+  "The library's own chains whose tags are checked by plausible-revenue. A chain
+   of the caller's (:concepts) is not: there the caller decides what revenue is."
+  (set (filter #(= "Revenue" (first %))
+               (concat income-statement-concepts reit-income-concepts))))
+
+(def ^:private cost-of-revenue-concepts
+  ["CostOfRevenue" "CostOfGoodsAndServicesSold" "CostOfGoodsSold"])
+
+(def ^:private revenue-evidence-concepts
+  "Facts of the income statement that a revenue value has to agree with."
+  (into #{"GrossProfit" "OperatingIncomeLoss"} cost-of-revenue-concepts))
+
+(def ^:private gross-of-tax-revenue
+  "RevenueFromContractWithCustomerIncludingAssessedTax")
+
+(defn- plausible-revenue
+  "Choose the revenue row of one period, given the candidates (one row per
+   concept, in chain order) and the evidence rows (revenue-evidence-concepts) of
+   the same period. The first candidate is normally the one, but some filers use
+   its tag for a part of their revenue, or for a zero, and another tag for the
+   total: revenue from contracts with customers without the lease revenue
+   (U-Haul), Revenues for a small line of sales (Sempreon) or for a zero
+   (Cooper-Standard). So a larger candidate can replace the first one; it must be
+   filed with it or later, since a value filed before it can be one from before a
+   restatement:
+     1. a candidate that equals gross profit plus cost is taken;
+     2. else, if the first candidate is less than gross profit, operating income
+        or 80% of the largest candidate, the largest is taken (not the one that
+        includes sales taxes);
+     3. nil when the result is still less than gross profit: no value is better
+        than one that cannot be right (:standardized then derives it).
+   Measured against Compustat, cut-offs from 50% to 80% replace no correct value;
+   above that, totals with a few percent of other income (Chevron) do."
+  [candidates evidence]
+  (let [pick (first candidates)
+        up-to-date? #(not (neg? (compare (str (:filed %)) (str (:filed pick)))))
+        candidates (filter #(and (up-to-date? %) (>= (double (:val %)) (double (:val pick))))
+                           candidates)
+        fact (into {} (comp (filter up-to-date?) (map (juxt :concept :val))) evidence)
+        gp (fact "GrossProfit")
+        totals (when gp
+                 (map #(+ (double gp) (double %)) (keep fact cost-of-revenue-concepts)))
+        confirmed? (fn [{:keys [val]}]
+                     (some #(<= (Math/abs (- (double val) (double %)))
+                                (* 0.005 (Math/abs (double %))))
+                           totals))
+        below? (fn [row bound] (and bound (< (double (:val row)) (double bound))))
+        below-gross-profit? #(below? % (when gp (* 0.999 (double gp))))
+        largest (->> (or (seq (remove #(= gross-of-tax-revenue (:concept %)) candidates))
+                         candidates)
+                     (reduce #(if (> (double (:val %2)) (double (:val %1))) %2 %1)))]
+    (or (first (filter confirmed? candidates))
+        (let [row (if (or (below-gross-profit? pick)
+                          (below? pick (fact "OperatingIncomeLoss"))
+                          (below? pick (* 0.8 (double (:val largest)))))
+                    largest
+                    pick)]
+          (when-not (below-gross-profit? row) row)))))
+
+(defn- check-revenue
+  "Reduce the \"Revenue\" rows (one per concept and period) to the
+   plausible-revenue row of each period; rows of other line items pass through."
+  [rows evidence concept->label concept->priority]
+  (let [period (juxt :unit :start :end)
+        {revenue true other false} (group-by #(= "Revenue" (concept->label (:concept %))) rows)
+        evidence (group-by period (filter :val evidence))]
+    (concat (keep (fn [[k candidates]]
+                    (plausible-revenue (sort-by (comp concept->priority :concept) candidates)
+                                       (evidence k)))
+                  (group-by period (filter :val revenue)))
+            other)))
+
 (defn- filter-by-duration-type [rows duration-type]
   (case duration-type
     :instant (filter instant? rows)
@@ -741,14 +814,19 @@
 (defn- statement-rows
   "Filter, dedup, and label facts rows for one statement/form combination.
    Returns a seq of row maps with :line-item and :method :direct."
-  [facts-ds winning-concepts concept->label concept->priority form duration-type as-of]
-  (let [filtered (-> facts-ds
-                     (ds/filter-column :concept #(contains? winning-concepts %))
-                     (ds/filter-column :form #(util/form-or-amendment? form %))
-                     (ds/rows {:nil-missing? true}))
-        duration-filtered (filter-by-duration-type filtered duration-type)
-        deduped (dedup-point-in-time duration-filtered as-of)
-        priority-deduped (dedup-by-priority deduped concept->label concept->priority)]
+  [facts-ds chains concept->label concept->priority form duration-type as-of]
+  (let [deduped-rows (fn [concepts]
+                       (-> facts-ds
+                           (ds/filter-column :concept #(contains? concepts %))
+                           (ds/filter-column :form #(util/form-or-amendment? form %))
+                           (ds/rows {:nil-missing? true})
+                           (filter-by-duration-type duration-type)
+                           (dedup-point-in-time as-of)))
+        rows (cond-> (deduped-rows (set (keys concept->label)))
+               (some revenue-chains chains)
+               (check-revenue (deduped-rows revenue-evidence-concepts)
+                              concept->label concept->priority))
+        priority-deduped (dedup-by-priority rows concept->label concept->priority)]
     (map #(assoc %
                  :line-item (get concept->label (:concept %) (:concept %))
                  :method :direct)
@@ -763,15 +841,14 @@
         concept->label (into {} (mapcat (fn [[label winners]]
                                           (map (fn [w] [w label]) winners))
                                         resolved))
-        winning-concepts (set (keys concept->label))
         concept->priority (into {}
                                 (for [chain chains
                                       :let [candidates (rest chain)]
                                       [idx concept] (map-indexed vector candidates)
-                                      :when (contains? winning-concepts concept)]
+                                      :when (contains? concept->label concept)]
                                   [concept idx]))]
-    (when (seq winning-concepts)
-      (cond-> (statement-rows facts-ds winning-concepts
+    (when (seq concept->label)
+      (cond-> (statement-rows facts-ds chains
                               concept->label concept->priority
                               form duration-type as-of)
         identities (apply-identities identities)))))

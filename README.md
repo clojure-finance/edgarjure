@@ -581,6 +581,7 @@ How close is edgarjure to a commercial database? The method, item mappings, and 
 - Income: Revenue **99%**, XRD **90%**, DP **80%**, XSGA **66%**, COGS **63%**, XOPR **63%**, Gross Profit 53%, OIADP 35%, OIBDP 30%. Reported separately (not among the 13): AMZN COGS 15/17, XSGA 17/17, XRD 17/17 (fulfillment and technology lines come from FSDS extension tags); GE's conglomerate format matches poorly.
 - Out of sample (2026-10-20): 60 randomly drawn US firms outside the sample above (non-financial, non-utility, assets ≥ $1B), FY2010–2015, point-in-time against a 2016-vintage Compustat extract (`:as-of "2016-08-30"`), 0.5.1 → 0.5.2 rules: Revenue **90%** (newly emitted), DP 65 → **73%**, XSGA 33 → **43%**, XOPR 30 → 36%, COGS 38 → 41%, Gross Profit 33 → 36%, OIBDP 25 → 27%, OIADP 25 → 26%, XRD 74 → 79%; balance sheet SEQ/CEQ/TEQ **97%**, RE **97%**, DLTT **87%**, CHE 79%, DLC 78%, RECT 73%. Excluding revenue, 205 firm-year items moved to a match and 22 away from one.
 - Out of sample (2026-12-26), for the rule that a restatement under another tag does not replace the first-reported value: 70 newly drawn US firms of the same kind, FY2009–2025, 906 firm-years, current vintage, without FSDS: Revenue 88 → **90%**, Pre-Tax Income 90 → 90%, Operating Cash Flow 95 → **96%**; 32 firm-year items moved to a match and 6 away from one.
+- The check of revenue against the rest of the filing (2026-12-26; all views but `:as-reported`), on 359 randomly drawn and large non-financial firms, FY2009–2025, 4,481 firm-years: 49 more match under `:compustat` and none fewer, and revenue that is off by more than a factor of 1.5 goes from 67 to 29 firm-years. The rule was developed on 290 of these firms; the 70 drawn last had few such cases (3 more match, none fewer). In the default view 58 more match and none fewer, and for 40 REITs 22 more.
 - Balance sheet: SEQ/CEQ/TEQ **98%**, RE **98%** (the raw retained-earnings tag: 12% — Compustat RE includes accumulated OCI), MIBN **96%**, MIBT 94%, DLTT **87%**, MIB **83%**, RECT 71%, CHE 69%, DLC 57%, PSTK 34%. Equity items hold up for banks and insurers too (RE, SEQ and TEQ 100%); classified-balance-sheet items (debt/receivables/cash buckets) do not apply to financial-format filers and REITs.
 - Excise taxes (MO, out of sample): Gross Profit 53%, Revenue (Compustat) 59%.
 
@@ -656,7 +657,7 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (354 tests, 2170 assertions, no network)
+# Run offline unit tests (355 tests, 2189 assertions, no network)
 clj -M:test
 
 # Run live integration tests (37 tests, 188 assertions; manual only, requires network)

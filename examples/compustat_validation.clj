@@ -141,6 +141,14 @@
        every line item (49 to a match, 24 away; tags of different scope
        take each other's place), and the values of 10-K/As filed before the
        next 10-K (53 to and 53 away on 140 firms).
+     Check of revenue against the rest of the filing (2026-12-26), for tags
+       that hold only a part of revenue: 359 non-financial firms, 4,481
+       firm-years, without FSDS: Revenue (Compustat) 49 to a match, none
+       away, off by more than a factor of 1.5 in 67 -> 29 firm-years;
+       :normalized Revenue 58 to a match, none away (155 -> 102, many of
+       the rest are restatements, which that view shows). 10-Q revenue
+       (:val-q against REVTQ, 18,646 quarters): 122 to a match, 3 away. 40
+       REITs, :normalized: 22 to a match, none away (64 -> 29).
 
    Known matching pitfalls this study codified into the harness:
      - Compustat DATADATE is calendar month-end; XBRL :end is the exact

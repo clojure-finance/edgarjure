@@ -606,6 +606,10 @@
 
 (defn income
   "Return income statement as a long-format tech.ml.dataset.
+   \"Revenue\" is checked against the filing's other revenue tags, gross profit,
+   cost and operating income, since some filers use the usual tag for a part of
+   their revenue; it is missing if no tag can be right. This does not apply to
+   :as-reported and to chains of your own.
    Options:
      :form     - \"10-K\" (default) or \"10-Q\", each with the facts of its
                  amendments (10-K/A, 10-Q/A)
