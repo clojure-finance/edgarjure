@@ -4,6 +4,8 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+## [0.5.10] — 2026-12-26
+
 ### Added
 - `e/items` reads HTML filings without item headings, whose cross-reference index only gives the pages of each item (`Item 7. Management's Discussion and Analysis 18-49`, `See "Risk Factors" at pages 21 through 24`), as those of Intel, GE, Citigroup (whose index does not even write "Item") and several banks do. Such an item now has the text of its pages; before, its `:text` was the entry of the index: the MD&A of Intel's 10-K for 2025 had 126 characters instead of 120,000. The same for an item that has a heading but only says on which pages it is found, like the MD&A of JPMorgan's 10-K for 2008 (446,000 characters). The section begins at its heading when that is on the first page, and ends at the heading of the next item when that is on the last one; else it begins or ends with the page. These items have `:method :cross-reference-index`, with the `:pages` and the `:index-entry` they come from. With `:remove-tables? true` they are no longer missing. What an item is to be read "in conjunction with" is left out. An entry stays as it is when its pages are those of another document (an annual report in an exhibit), when the headings do not confirm the page numbers, and when the index only gives first pages, so that the end is not known.
 - `e/items` and `e/item` mark an item whose text is in another document with `:refers-to`: `:annual-report` ("incorporated by reference to pages 18 through 22 of the 1997 Annual Report"), `:proxy` (most Items 10 to 13) or `:exhibit`. Its `:text` is only the reference, which in a comparison of two years looks like a rewrite, or like no change at all; leave such items out with `(remove (comp :refers-to val) items)`. At least half of the words must be in sentences that refer to another document; for the MD&A, a short text that begins with such a sentence is enough. Lists of exhibits are not marked.
@@ -444,7 +446,8 @@ Initial release.
 - HTTP layer: SEC User-Agent identity (`e/init!`), 10 requests/second rate limiter, in-memory TTL cache, retry with exponential backoff on 429/5xx.
 - Four unused dependencies (`next.jdbc`, `honeysql`, `sqlite-jdbc`, `datajure`) moved to an optional `:future` alias.
 
-[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.9...HEAD
+[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.10...HEAD
+[0.5.10]: https://github.com/clojure-finance/edgarjure/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/clojure-finance/edgarjure/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/clojure-finance/edgarjure/compare/v0.5.7...v0.5.8
 [0.5.7]: https://github.com/clojure-finance/edgarjure/compare/v0.5.6...v0.5.7
