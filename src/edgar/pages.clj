@@ -229,7 +229,7 @@
   [text]
   (let [[line & more] (->> (str/split-lines text)
                            (remove str/blank?)
-                           (take-while #(not (re-find #"^(?i:part\s+[IVX]+\b|items?\b\W*\d)" %))))]
+                           (take-while #(not (re-find #"^(?i:part\s+[IVX]+\b|items?\W*\d)" %))))]
     (when line
       (cons line (remove #(re-matches #"[-–—\s]*(?:[A-Z]{1,2}-)?\d{1,3}[-–—\s]*" %) more)))))
 
@@ -316,7 +316,7 @@
   "The letters of s without an item number before them, in lower case."
   [s]
   (-> (str s)
-      (str/replace #"(?i)^\s*items?\s+\d+[A-C]?\b" "")
+      (str/replace #"(?i)^\s*items?\s*\d+[A-C]?\b" "")
       (str/replace #"[^\p{L}]+" "")
       str/lower-case))
 

@@ -4,7 +4,14 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+### Changed
+- `e/items` and `e/item` return the items of a 10-K under their usual ids also when the filing numbers them in its own way, with `:filed-as`, the number in the filing: the MD&A of Choice Hotels' 10-K for 2009 is Item 6 there, and now `"7"` with `:filed-as "6"`. Before, `"7"` were its financial statements, and items such as `6A` and `8A` were missing. About one 10-K in a hundred is like that: some use the numbers of Form 10-KSB, others count on without an item they leave out (Item 4 in early 2010). The titles decide. They must put the MD&A or at least three items under other numbers, and the numbers stay when an item has its usual title anywhere, or when two items would get the same id. The numbers that Form 10-K itself had in earlier years (Item 14 for the exhibits or the controls) stay too, as do those of a 10-Q filed as a 10-K.
+
 ### Fixed
+- Headings without a space before the number (`Item7.`) are found. In the 10-K of Harris & Harris for 2008, Item 7 was the entry in the table of contents (111 words instead of 8,587).
+- A line that ends in the mark of an enumeration, `those contained in (a) Item 1. Business, (b)`, no longer lets the `Item 7. ...` on the next line of a plain-text filing count as a heading (Curtiss-Wright's 10-K for 1997).
+- HTML comments are not text: some filings had `EFPlaceholder` as the title of their items (Continental Airlines' 10-K for 2009), and comments in table cells were in the values of `e/tables`.
+- An element around a table of contents is not taken for the heading of Item 1, whose text then began in the contents.
 - `:former-names` of `e/company-metadata` has the dates of each name, `{:name "APPLE COMPUTER INC" :from "1994-01-26" :to "2007-01-04"}`. Before, it had a `:date` that was always nil.
 - Interrupting a request (in the REPL, or by cancelling a future) ends it. Before, the interrupt counted as a connection error, and the request was sent up to three more times.
 - In a 10-KSB without item headings, `e/items` looks for the pages of the MD&A at Item 6, as in that form, and not at Item 7. The items for which the index gives a single page are no longer missing then.

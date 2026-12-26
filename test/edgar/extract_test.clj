@@ -700,6 +700,97 @@
     (is (= {"1" ["Business" "Widgets."] "16" ["Form 10-K Summary." "None."]}
            (items-of (html "<p>Item 1. Business</p><p>Widgets.</p><p><span>Item 1</span><span>6. Form 10-K Summary.</span></p><p>None.</p>"))))))
 
+;; Tompkins Financial 2010, Choice Hotels 2010: no Item 4, and all after it one less.
+(def ^:private shifted-items
+  [["1" "Business" "We are a bank."] ["3" "Legal Proceedings" "None pending."]
+   ["4" "Market for Registrant's Common Equity" "Our stock is listed."]
+   ["5" "Selected Financial Data" "Five years."]
+   ["6" "Management's Discussion and Analysis" "Income rose."]
+   ["6A" "Quantitative and Qualitative Disclosures About Market Risk" "Rates may rise."]
+   ["7" "Financial Statements and Supplementary Data" "Balance sheets."]
+   ["8" "Changes in and Disagreements with Accountants" "No changes."]
+   ["8A" "Controls and Procedures" "They are effective."]
+   ["9" "Directors, Executive Officers and Corporate Governance" "The board."]
+   ["13" "Principal Accounting Fees and Services" "The fees."]
+   ["14" "Exhibits and Financial Statement Schedules" "The list."]])
+
+(defn- filed-as [items]
+  (update-vals items (juxt :filed-as :text)))
+
+(defn- html-items [items]
+  (str "<html><body>"
+       (str/join (map (fn [[id title text]] (str "<p>Item " id ". " title "</p><p>" text "</p>")) items))
+       "</body></html>"))
+
+(defn- sections-of [doc form & opts]
+  (with-redefs [edgar.filing/filing-html (constantly doc)]
+    (apply extract/extract-items {:form form} opts)))
+
+(deftest items-with-other-numbers-test
+  (let [usual {"1" [nil "We are a bank."] "3" [nil "None pending."] "5" ["4" "Our stock is listed."]
+               "6" ["5" "Five years."] "7" ["6" "Income rose."] "7A" ["6A" "Rates may rise."]
+               "8" ["7" "Balance sheets."] "9" ["8" "No changes."] "9A" ["8A" "They are effective."]
+               "10" ["9" "The board."] "14" ["13" "The fees."] "15" ["14" "The list."]}]
+    (testing "HTML"
+      (is (= usual (filed-as (sections-of (html-items shifted-items) "10-K"))))
+      (is (= {"7" ["6" "Income rose."]} (filed-as (sections-of (html-items shifted-items) "10-K" :items #{"7"})))))
+    (testing "plain text"
+      (is (= usual (filed-as (sections-of (str/join (map (fn [[id title text]] (str "ITEM " id ". " (str/upper-case title) "\n\n" text "\n\n"))
+                                                         shifted-items))
+                                          "10-K"))))))
+  (testing "a title split over elements and lines"
+    (is (= ["6" "Income rose."]
+           (get (filed-as (sections-of (str "<html><body><p>Item 6. <b>M</b>anagement's\nDiscussion</p><p>Income rose.</p>"
+                                            "<p>Item 7. <b>F</b>inancial\nStatements</p><p>Sheets.</p></body></html>") "10-K"))
+                "7"))))
+  (testing "a number without a known title moves along when its own is taken"
+    (is (= {"7" ["6" "Income rose."] "8" ["7" "Sheets."]}
+           (filed-as (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["7" "Accounts" "Sheets."]]) "10-K")))))
+  (testing "the numbers of Form 10-K at the time stay"
+    (is (= {"7" [nil "Income rose."] "14" [nil "Effective."] "15" [nil "The fees."] "16" [nil "The list."]}
+           (filed-as (sections-of (html-items [["7" "Management's Discussion and Analysis" "Income rose."] ["14" "Controls and Procedures" "Effective."]
+                                               ["15" "Principal Accountant Fees" "The fees."] ["16" "Exhibits" "The list."]]) "10-K")))))
+  (testing "one other title may be a mistake"
+    (is (= #{"7" "12"}
+           (set (keys (sections-of (html-items [["7" "Management's Discussion and Analysis" "Income rose."] ["12" "Executive Compensation" "Paid."]]) "10-K"))))))
+  (testing "a 10-KSB has numbers of its own"
+    (is (= {"6" [nil "Income rose."] "7" [nil "Sheets."]}
+           (filed-as (sections-of (html-items [["6" "Management's Discussion and Analysis" "Income rose."] ["7" "Financial Statements" "Sheets."]]) "10-KSB"))))))
+
+(deftest comments-in-headings-test
+  (testing "Continental Airlines 2010: a comment is not the title"
+    (is (= {"1" {:title "Business." :text "We fly." :method :html-heading-boundaries}}
+           (sections-of "<html><body><p>Item 1. <a name=\"Business\"><!--EFPlaceholder--></a>Business.</p><p>We fly.</p></body></html>" "10-K")))))
+
+(deftest heading-without-space-test
+  (testing "Harris & Harris 2009: \"Item7.\" in a table cell"
+    (is (= {"6" "Five years." "7" "Income rose."}
+           (update-vals (sections-of (str "<html><body><p>Item 6. Selected Financial Data</p><p>Five years.</p>"
+                                          "<table><tr><td>Item7.</td><td>Management's Discussion and Analysis</td></tr></table>"
+                                          "<p>Income rose.</p></body></html>") "10-K")
+                        :text))))
+  (testing "plain text"
+    (is (= {"6" "Five years." "7" "Income rose."}
+           (update-vals (sections-of "ITEM 6. SELECTED FINANCIAL DATA\n\nFive years.\n\nITEM7. MANAGEMENT'S DISCUSSION AND ANALYSIS\n\nIncome rose.\n" "10-K")
+                        :text)))))
+
+(deftest contents-in-a-div-test
+  (testing "the element around a table of contents is not the heading of Item 1"
+    (is (= "We are a bank."
+           (:text (get (sections-of (str "<html><body><div><table>"
+                                         (str/join (map (fn [[id title]] (str "<tr><td>Item " id ". " title "</td><td>5</td></tr>")) shifted-items))
+                                         "</table></div>"
+                                         (subs (html-items shifted-items) 12))
+                                    "10-K") "1"))))))
+
+(deftest enumerated-mentions-plain-text-test
+  (testing "Curtiss-Wright 1998: \"(a) Item 1. Business, (b)\" above the line"
+    (let [items (sections-of (str "ITEM 7. MANAGEMENT'S DISCUSSION AND ANALYSIS\n\nSee the annual report.\n\n"
+                                  "ITEM 8. FINANCIAL STATEMENTS\n\nStatements in this report include those contained in (a) Item 1. Business, (b)\n"
+                                  "Item 7. Management's Discussion and Analysis of Financial Condition and Results\nof Operations and (c) the notes.\n") "10-K")]
+      (is (= "See the annual report." (get-in items ["7" :text])))
+      (is (str/ends-with? (get-in items ["8" :text]) "(c) the notes.")))))
+
 (deftest short-sections-test
   (testing "a section on the line of its heading"
     (is (= {"1B" ["Unresolved Staff Comments" "None"]
@@ -966,7 +1057,7 @@
       (is (contains? (with-redefs [edgar.filing/filing-html (fn [_] real-10q-html)]
                        (extract/extract-items {:form "10-Q/A"}))
                      "II-1A")))
-    (testing "10-K extraction does not prefix ids with the part"
+    (testing "10-K extraction does not prefix ids with the part, nor take the items for others"
       (is (= #{"1" "2" "3" "4" "1A" "6"}
              (set (keys (with-redefs [edgar.filing/filing-html (fn [_] real-10q-html)]
                           (extract/extract-items {:form "10-K"})))))))))

@@ -29,13 +29,14 @@
   #{:br :div :p :li :tr})
 
 (defn- node-text
-  "Recursively extract all text content from a hickory node.
+  "Recursively extract all text content from a hickory node, without comments.
    Normalizes non-breaking spaces (\\u00A0) to regular spaces and C1
    controls to the Windows-1252 characters they stand for; block elements
    and <br> are separated from adjacent text by a space."
   [node]
   (cond
     (string? node) (text/decode-c1 (str/replace node "\u00A0" " "))
+    (= :comment (:type node)) ""
     (map? node) (let [s (apply str (map node-text (:content node)))]
                   (if (block-tags (:tag node)) (str " " s " ") s))
     :else ""))

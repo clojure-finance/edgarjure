@@ -31,10 +31,12 @@
 
 (defn node-text
   "All text of a hickory node as it is in the source, with ordinary spaces for
-   non-breaking ones; html-text gives it laid out for reading."
+   non-breaking ones, without comments; html-text gives it laid out for
+   reading."
   [node]
   (cond
     (string? node) (str/replace node "\u00A0" " ")
+    (= :comment (:type node)) ""
     (map? node) (str/join (map node-text (:content node)))
     :else ""))
 
