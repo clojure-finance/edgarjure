@@ -408,6 +408,33 @@
       (is (= {"1" ["Business" "Some text before.\n\nSome text after."]}
              (items-of body :remove-tables? true))))))
 
+(deftest remove-tables-keeps-prose-test
+  (let [sentence "The Company sold more of its products in the year, since prices were higher than before."
+        row (fn [& cells] (str "<tr>" (str/join (map #(str "<td>" % "</td>") cells)) "</tr>"))
+        table (fn [& rows] (str "<table>" (str/join rows) "</table>"))
+        text (fn [& parts] (second ((items-of (apply html "<p>Item 7. Management's Discussion</p>" parts) :remove-tables? true) "7")))]
+    (testing "the paragraphs of a page laid out as a table, and list entries"
+      (is (= sentence (text (table (row sentence)))))
+      (is (str/includes? (text (table (row "•" sentence))) sentence)))
+    (testing "in a table with figures, only the sentences"
+      (is (= sentence (text (table (row sentence) (row "Net sales" "1,000" "900"))))))
+    (testing "a table within a page is judged on its own"
+      (is (= (str sentence "\n\n" sentence)
+             (text (table (row (str "<p>" sentence "</p>" (table (row "Net sales" "1,000")))) (row sentence))))))
+    (testing "not a list of exhibits, nor a heading within figures"
+      (is (= "Text." (text "<p>Text.</p>" (table (row "10.1" (str/join " " (repeat 4 sentence)))
+                                                 (row "Adjustments to reconcile net income to cash provided by operating activities:"))))))))
+
+(deftest quicklinks-test
+  (testing "the list of links at the end of a document has no items (0001143996-03-000087)"
+    (let [body (html "<p><a href=\"#q\">QuickLinks</a> -- Click here to rapidly navigate through this document</p>"
+                     "<p>Item 1. Business</p><p>We lend.</p><p>Item 2. Properties</p><p>One office.</p>"
+                     "<div><p>Item 15. Exhibits</p><p>None.</p>"
+                     "<p>QuickLinks<a name=\"q\"></a></p><p><a>Item 1. Business</a></p><p><a>LOANS IN 2003</a></p>"
+                     "<p><a>Item 2. Properties</a></p><p><a>Item 15. Exhibits</a></p></div>")]
+      (is (= {"1" ["Business" "We lend."] "2" ["Properties" "One office."] "15" ["Exhibits" "None."]}
+             (items-of body))))))
+
 ;; A heading set as a layout table, as in many filings of the 2000s.
 (defn- heading-table [item title]
   (str "<TABLE STYLE=\"BORDER-COLLAPSE:COLLAPSE\" BORDER=\"0\" WIDTH=\"100%\">\n<TR>\n"
@@ -724,8 +751,21 @@
     (is (= {"10" ["Directors" "The information on directors is incorporated by reference into\nPart III."] "11" ["Executive Compensation" "None."]}
            (items-of "ITEM 10. Directors\n\nThe information on directors is incorporated by reference into\nPart III.\n\nITEM 11. Executive Compensation\n\nNone.\n")))))
 
+(deftest mentions-with-a-dash-or-notes-plain-text-test
+  (testing "0001067419-04-000018"
+    (let [items (items-of (str "ITEM 1. BUSINESS\n\nWe own land.\n\nITEM 6. SELECTED FINANCIAL DATA\n\nSales 1 2 3\n\n"
+                               "ITEM 7. MANAGEMENT'S DISCUSSION AND ANALYSIS\n\n"
+                               "RESULTS MAY DIFFER, DEPENDING UPON FACTORS THAT INCLUDE THOSE DESCRIBED IN PART I -\n"
+                               "ITEM 1 \"BUSINESS - RISK FACTORS.\"\n\nRents rose.\n\n"
+                               "Item 6--Selected Financial Data and Notes 18 and 19 to our Consolidated\n"
+                               "Financial Statements further discuss these restatements and their specific\nimpact.\n\n"
+                               "ITEM 8. FINANCIAL STATEMENTS\n\nNone.\n"))]
+      (is (= "We own land." (second (items "1"))))
+      (is (= "Sales 1 2 3" (second (items "6"))))
+      (is (str/ends-with? (second (items "7")) "impact.")))))
+
 (deftest remove-tables-plain-text-test
-  (let [filing (str "ITEM 1. BUSINESS\n\nWidgets.\n<TABLE>\n<S>   <C>\nSales  10\n</TABLE>\nMore widgets.\n\nITEM 2. PROPERTIES\n\nNone.\n")]
+  (let [filing "ITEM 1. BUSINESS\n\nWidgets.\n<TABLE>\n<S>   <C>\nSales  10\n</TABLE>\nMore widgets.\n\nITEM 2. PROPERTIES\n\nNone.\n"]
     (is (= {"1" ["BUSINESS" "Widgets.\n\nMore widgets."] "2" ["PROPERTIES" "None."]}
            (items-of filing :remove-tables? true)))
     (is (str/includes? (second ((items-of filing) "1")) "Sales  10"))))

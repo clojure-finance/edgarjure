@@ -198,6 +198,25 @@
                (and (not (digit? c))
                     (re-matches #"[-–—]|(?:\d{1,3}|[A-Za-z]|[ivxIVX]+)\." text)))))
 
+(defn prose-row?
+  "True for a table row that holds sentences, given the texts of its cells: a
+   paragraph of a page that is laid out as a table, or an entry of a list. A
+   row with figures, or with a number before its text as in a list of
+   exhibits, is none."
+  [cells]
+  (let [cells (->> cells
+                   (map str/trim)
+                   (remove str/blank?)
+                   (remove #(list-mark? % \A)))
+        sentence? (fn [s]
+                    (and (< 4 (count (re-seq #"(?<=\s)\p{Ll}{2,}" s)))
+                         (< (* 5 (count (re-seq #"\d" s))) (count s))
+                         (or (<= prose-length (non-blank-count s))
+                             (and (= 1 (count cells))
+                                  (re-find #"[.;!?][\"”’)]*$" s)))))]
+    (boolean (and (some sentence? cells)
+                  (not-any? #(re-matches #"[\s*†+$(]*[\d,.]+(?:\([A-Za-z\d]+\))*[\s*†+%)a-z]*|[-–—$\s]+" %) cells)))))
+
 (defn- fraction-start?
   "True for a text that starts with a proper fraction such as 7/8, but not
    with a date."

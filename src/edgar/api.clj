@@ -349,12 +349,15 @@
    In a filing without item headings, whose index gives the pages of each
    item, an item has the text of those pages, :method :cross-reference-index,
    :pages and :index-entry (see edgar.extract/extract-items).
-   An item whose text is in another document has :refers-to, which is
-   :annual-report, :proxy or :exhibit; its :text is only the reference then.
+   An item whose text is elsewhere has :refers-to, which is :annual-report,
+   :proxy, :exhibit or :same-document (\"See page F-1\"); its :text is only the
+   reference then. An MD&A at the end of the filing itself, such as in an
+   appendix, is taken from there: :method :same-document, with :reference.
    Leave these out where the text matters, (remove (comp :refers-to val) items).
    Options:
      :only           - set of item ids to extract e.g. #{\"7\" \"1A\"} (default all)
-     :remove-tables? - leave the text of tables out (default false)
+     :remove-tables? - leave the text of tables out, except rows that hold
+                       sentences (default false)
      :exhibit-13?    - take the MD&A from the annual report in exhibit 13 when
                        the item refers to it (default false): :method
                        :exhibit-13, with :exhibit (\"EX-13.1\") and :reference

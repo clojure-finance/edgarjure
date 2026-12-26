@@ -257,6 +257,7 @@ Every map these functions return works directly with `e/html`, `e/text`, `e/item
 
 ;; Extract multiple sections at once
 ;; Item 7 = MD&A, Item 1A = Risk Factors; :remove-tables? leaves tables out of the text
+;; (but not the sentences in them: some filings set whole pages as tables)
 ;; (a combined heading such as "Items 1 and 2. Business and Properties" is returned as "1")
 (e/items f :only #{"7" "1A"} :remove-tables? true)
 ;=> {"7"  {:title "Management's Discussion..." :text "..." :method ...}
@@ -277,14 +278,17 @@ Every map these functions return works directly with `e/html`, `e/text`, `e/item
 ;=> {"7" {:title "Management's Discussion..." :text "..." :method :cross-reference-index
 ;         :pages "18-49" :index-entry "18-49"}}
 
-;; The text of an item can be in another document: :refers-to is :annual-report, :proxy or :exhibit,
-;; and :text only the reference ("incorporated by reference to pages 18 through 22 of the 1997 Annual Report")
+;; The text of an item can be elsewhere: :refers-to is :annual-report, :proxy, :exhibit or, in another
+;; place of the filing itself ("See page F-1"), :same-document, and :text is only the reference
+;; ("incorporated by reference to pages 18 through 22 of the 1997 Annual Report")
 (remove (comp :refers-to val) (e/items f))   ; without them
 
 ;; Take the MD&A from the annual report in exhibit 13 (IBM, U.S. Bancorp, Wells Fargo; common in the 1990s)
 (e/item (e/filing "IBM" :form "10-K") "7" :exhibit-13? true)
 ;=> {:title "..." :text "..." :method :exhibit-13 :exhibit "EX-13" :reference "..."}
 ;   when it is not found there: the reference, with :refers-to
+;; An MD&A at the end of the filing itself (an appendix, pages F-1 to F-9) is always taken from there:
+;; :method :same-document, with the :reference
 
 ;; Batch extraction across many filings — saves results to disk as EDN
 (require '[edgar.extract :as extract])

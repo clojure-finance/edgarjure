@@ -629,17 +629,47 @@
           (concat ends)
           (sort-by :node-index)))))
 
+(defn- prose-positions
+  "The positions in the flat node sequence of the text pieces in table rows
+   that hold sentences (edgar.text/prose-row?). The rows of a table within a
+   cell are judged on their own."
+  [pieces flat-nodes]
+  (let [kept (java.util.BitSet.)]
+    (letfn [(walk [i cells]             ; cells: those of the row around, each a list of positions
+              (let [{:keys [tag content] :as node} (nth flat-nodes i)]
+                (if-not (map? node)
+                  (do (when (and cells (nth pieces i) (seq @cells))
+                        (.add ^java.util.ArrayList (peek @cells) i))
+                      (inc i))
+                  (let [cells (case tag
+                                :table nil
+                                :tr (atom [])
+                                cells)]
+                    (when (and cells (#{:td :th} tag))
+                      (swap! cells conj (java.util.ArrayList.)))
+                    (let [end (reduce (fn [i _] (walk i cells)) (inc i) content)]
+                      (when (and (= :tr tag)
+                                 (text/prose-row? (map (fn [cell] (str/join " " (map #(second (nth pieces %)) cell))) @cells)))
+                        (doseq [cell @cells, i cell] (.set kept (int i))))
+                      end)))))]
+      (walk 0 nil))
+    kept))
+
 (defn- blank-tables
   "The text pieces of the flat node sequence (edgar.text/pieces) with those
    inside a table replaced by nil, except in tables around one of the
    boundaries: a heading set as a table, or a table that lays out the filing
-   itself. Tables nested in those are judged on their own. Positions do not
-   change."
+   itself. Tables nested in those are judged on their own. Rows that hold
+   sentences stay: some filings set all of their text in tables. Positions do
+   not change."
   [pieces flat-nodes boundaries]
   (let [heading? (fn [{:keys [start end]}]
-                   (some #(< start (:node-index %) end) boundaries))]
+                   (some #(< start (:node-index %) end) boundaries))
+        ^java.util.BitSet prose (prose-positions pieces flat-nodes)]
     (reduce (fn [pieces {:keys [start end]}]
-              (reduce (fn [pieces i] (cond-> pieces (nth pieces i) (assoc i nil)))
+              (reduce (fn [pieces i]
+                        (cond-> pieces
+                          (and (nth pieces i) (not (.get prose (int i)))) (assoc i nil)))
                       pieces (range start end)))
             pieces
             (remove heading? (table-spans flat-nodes)))))
@@ -1000,6 +1030,21 @@
                                  :spans (vec (map-indexed #(span entry %1 %2) ranges))}]))
                 entries))))))
 
+(defn- quicklinks-start
+  "The position of the list of links that some filing software sets at the end
+   of a document under \"QuickLinks\": it repeats the headings, items included.
+   The end of the document when there is none."
+  [pieces]
+  (let [end (count pieces)
+        links? #(some->> (nth pieces %) second (re-matches #"(?i)\s*QuickLinks\s*"))]
+    (or (when-let [i (some #(when (links? %) %) (range (dec end) -1 -1))]
+          (let [after (keep second (subvec pieces (inc i)))]
+            ;; the link at the start of the document has "-- Click here" after it
+            (when (and (not (re-find #"(?i)^\W*click here" (str (first after))))
+                       (< (reduce + (map count after)) 20000))
+              i)))
+        end)))
+
 (defn- extract-items-html
   "Main HTML extraction path. Returns a map of item-id ->
    {:title \"...\" :text \"...\" :method :html-heading-boundaries}.
@@ -1011,12 +1056,17 @@
    gives, with :method :cross-reference-index, :pages and the :index-entry
    itself (see index-sections).
    opts are passed to find-item-boundaries (:parts? for 10-Q); with
-   :remove-tables? true, text in tables is left out, and so are items that
-   only a table of contents names."
+   :remove-tables? true, text in tables is left out (see blank-tables), and so
+   are items that only a table of contents names."
   ([tree target-ids] (extract-items-html tree target-ids {}))
   ([tree target-ids opts]
-   (let [flat (flatten-nodes tree)
-         all-pieces (text/pieces tree)
+   (let [all-nodes (flatten-nodes tree)
+         node-pieces (text/pieces tree)
+         text-end (quicklinks-start node-pieces)
+         ;; blank, so that the positions stay the same
+         without-links (fn [v blank] (into (subvec v 0 text-end) (repeat (- (count v) text-end) blank)))
+         flat (without-links all-nodes "")
+         all-pieces (without-links node-pieces nil)
          found (find-item-boundaries flat (assoc opts :pieces all-pieces))
          remove-tables? (:remove-tables? opts)
          all-boundaries (vec (if remove-tables? (remove (comp zero? :rank) found) found))
@@ -1071,7 +1121,7 @@
    comma, a semicolon, an opening bracket or quotation mark, \"in Part II\"."
   (re-pattern (str "(?i)(?:[,;(\\[]"
                    "|\\b(?:and|or|see|in|to|of|the|under|with|also|by|from|for|at|this|per)"
-                   "|\\b(?:and|or|see|in|to|of|under|with|by|from)\\s+part\\s+[IVX]+"
+                   "|\\b(?:and|or|see|in|to|of|under|with|by|from)\\s+part\\s+[IVX]+\\s*[-–—]*"
                    "|(?<![\\w.!?)\"“”'’`])[\"“'‘`]+)$")))
 
 (defn- line-above
@@ -1099,6 +1149,19 @@
   (let [line (line-above text pos)]
     (and (not (re-matches bare-line line))
          (boolean (re-find open-line-end line)))))
+
+(defn- runs-on?
+  "True for a line that begins with an item and goes on as a sentence in the
+   line right below: \"Item 6--Selected Financial Data and Notes 18 and 19 to
+   our Consolidated\" / \"Financial Statements further discuss these ...\"."
+  [^String text {:keys [title end]}]
+  (let [below (second (str/split-lines (subs text end (min (count text) (+ (long end) 400)))))
+        lower #(count (re-seq #"(?<=\s)\p{Ll}+" %))]
+    (boolean (and below
+                  (not (re-find #"\p{Ll}{2}[.:]\s|[.:]\s*$" title))
+                  (re-find #"\s(?:to|in|of|on|by|with)\s+(?:our|its|their|this|these)\s" title)
+                  (< 45 (count below))
+                  (< 3 (lower below))))))
 
 (defn- after-prose?
   "True for a line that looks like a mention of an item although the line above
@@ -1141,6 +1204,32 @@
                  (conj [(.start m) (str/upper-case (.group m 1))])))
         acc))))
 
+(defn- index-column
+  "The document in whose column the pages stand that are all of an item, from
+   start to end in text, when the heads of the columns (\"Form 10-K\", \"Annual
+   Report\", \"Proxy Statement\") are above the first item: :annual-report,
+   :proxy or nil."
+  [^String text first-item start end]
+  (let [body (when (< (- (long end) (long start)) 300) (subs text start end))
+        middle (fn [^java.util.regex.Matcher m] (/ (+ (.start m) (.end m)) 2))
+        found (fn [re s] (let [m (re-matcher re s)]
+                           (loop [out []] (if (.find m) (recur (conj out (middle m))) out))))]
+    (when (and body (re-find #"\d" body) (not (re-find #"\p{L}" body)))
+      (let [head (->> (str/split-lines (subs text (max 0 (- (long first-item) 3000)) first-item))
+                      (filter #(and (re-find #"\bAnnual\b" %) (re-find #"\b(?:Proxy|Form|10-K)\b" %)
+                                    (re-find #"\S\s{3,}\S" %)))
+                      last)
+            columns (for [[re target] {#"\bAnnual\b" :annual-report, #"\bProxy\b" :proxy, #"\b(?:Form|10-K)\b" nil}
+                          at (some->> head (found re))]
+                      [at target])
+            line-start (inc (.lastIndexOf text "\n" (dec (long start))))
+            pages (mapcat #(found #"\d{1,3}(?:\s*[-–—]{1,2}\s*\d{1,3})?" %)
+                          (str/split-lines (str (str/replace (subs text line-start start) #"\S" " ") body)))
+            targets (when (seq columns)
+                      (distinct (map (fn [at] (second (apply min-key #(abs (- (first %) at)) columns))) pages)))]
+        (when (= 1 (count targets))
+          (first targets))))))
+
 (defn- extract-items-text
   "Extract item sections from plain-text filing content using regex boundaries.
    Returns a map of item-id ->
@@ -1176,7 +1265,8 @@
                       (map (fn [{:keys [start] :as h}]
                              (assoc h
                                     :below (subs text start (min (count text) (+ start 250)))
-                                    :mention? (after-prose? text h (or items-map {})))))
+                                    :mention? (or (after-prose? text h (or items-map {}))
+                                                  (runs-on? text h)))))
                       (#(drop-strays % (or items-map {}))))]
      (into {}
            (for [[{:keys [item-id title start end]} next-m] (partition-all 2 1 matches)
@@ -1185,13 +1275,15 @@
                    head (subs text start (min body-end (+ end 1500)))
                    done (complete-title head title item-id (or items-map {}) false)
                    title (:title done title)
+                   column (index-column text (:start (first matches)) (if-let [e (:end done)] (+ start e) end) body-end)
                    body (cond-> (subs text (if-let [e (:end done)] (+ start e) end) body-end)
                           remove-tables? text/remove-sgml-tables
                           true str/trim
                           next-m trim-part-heading)]
-               [item-id {:title title
-                         :text body
-                         :method :plain-text-regex}]))))))
+               [item-id (cond-> {:title title
+                                 :text body
+                                 :method :plain-text-regex}
+                          column (assoc :refers-to column))]))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Items in other documents
@@ -1218,53 +1310,85 @@
                  [item-id (cond-> item target (assoc :refers-to target))])))
         items))
 
-(defn- annual-report-mda
-  "The text of Management's Discussion and Analysis in an annual report, or
-   nil when it is not found. reference is the text of the item that refers to
-   it."
-  [content reference remove-tables?]
-  (if (text/plain-content? content)
-    (let [lines (references/text-lines content)
-          page (pages/page-map lines (references/text-breaks content) (count content))]
-      (when-let [{:keys [start end]} (references/mda-span lines page reference)]
-        (cond-> (subs content start end)
-          remove-tables? text/remove-sgml-tables
-          true str/trim
-          true not-empty)))
-    (let [tree (hickory/as-hickory (hickory/parse content))
-          flat (flatten-nodes tree)
-          pieces (text/pieces tree)
-          lines (pages/lines pieces)]
-      (when-let [{:keys [start end]} (references/mda-span lines (page-map flat lines) reference)]
-        ;; nothing is left when the report is laid out in tables
-        (not-empty
-         (text/join-pieces (subvec (cond-> pieces
-                                     remove-tables? (blank-tables flat [{:node-index start}]))
-                                   start end)))))))
+(defn- item-line?
+  "True for the line of a heading of an item other than the MD&A."
+  [line]
+  (boolean (re-find #"(?i)^(?:part\s+[IVX]+\W+)?items?\s+(?!7\b|7A|2\b)\d{1,2}[A-C]?\b\s*[.:\-–—]" (:text line))))
 
-(defn- with-exhibit-13
-  "The items with the text of Management's Discussion and Analysis from
-   exhibit 13, when the item refers to the annual report and the section is
-   found there."
-  [filing items {:keys [items-map remove-tables?]}]
-  (let [[item-id {:keys [text] :as item}]
-        (first (filter (fn [[item-id {:keys [refers-to]}]]
-                         (and (= :annual-report refers-to) (mda? items-map item-id)))
-                       items))
-        found (when item
-                (some (fn [{:keys [type name]}]
-                        (when (and (re-find #"^EX-13(?!\d)" type)
-                                   (not (re-find #"(?i)\.(?:pdf|jpg|gif)$" name)))
-                          (when-let [mda (some-> (filing/filing-document filing name)
-                                                 ;; too deeply nested HTML
-                                                 (as-> content (try (annual-report-mda content text remove-tables?)
-                                                                    (catch StackOverflowError _ nil))))]
-                            {:text mda :exhibit type})))
-                      (filing/filing-exhibits filing)))]
+(defn- lines-after
+  "The lines after the item with that text, which is found by the longest line
+   of it, or nil."
+  [lines text]
+  (let [squeeze #(str/trim (str/replace % #"\s+" " "))
+        words (apply max-key count "" (map squeeze (str/split-lines text)))]
+    (when (< 5 (count words))
+      (some (fn [i] (when (str/includes? (squeeze (:text (nth lines i))) words)
+                      (subvec lines (inc i))))
+            (range (dec (count lines)) -1 -1)))))
+
+(defn- mda-text
+  "The text of Management's Discussion and Analysis in a document, or nil when
+   it is not found: an annual report, or with own? true the filing itself,
+   where it is looked for after the item. reference is the text of the item
+   that refers to it. Its pages are not those of the filing when it refers to
+   the annual report (pages? false)."
+  [content reference {:keys [remove-tables? own? pages?] :or {pages? true}}]
+  (let [span (fn [lines page]
+               (if own?
+                 (some-> (lines-after lines reference)
+                         (references/mda-span page (if pages? reference "") item-line?))
+                 (references/mda-span lines page reference)))
+        ;; else the item keeps its reference
+        enough #(when (< 200 (count (re-seq #"\S+" %))) %)]
+    (if (text/plain-content? content)
+      (let [lines (references/text-lines content)
+            page (pages/page-map lines (references/text-breaks content) (count content))]
+        (when-let [{:keys [start end]} (span lines page)]
+          (cond-> (subs content start end)
+            remove-tables? text/remove-sgml-tables
+            true str/trim
+            true enough)))
+      (let [tree (hickory/as-hickory (hickory/parse content))
+            flat (flatten-nodes tree)
+            pieces (text/pieces tree)
+            lines (pages/lines pieces)]
+        (when-let [{:keys [start end]} (span lines (page-map flat lines))]
+          (enough
+           (text/join-pieces (subvec (cond-> pieces
+                                       remove-tables? (blank-tables flat [{:node-index start}]))
+                                     start end))))))))
+
+(defn- exhibit-13-mda
+  "{:text :exhibit} of the MD&A in the first exhibit 13 that has it, or nil."
+  [filing reference opts]
+  (some (fn [{:keys [type name]}]
+          (when (and (re-find #"^EX-13(?!\d)" type)
+                     (not (re-find #"(?i)\.(?:pdf|jpg|gif)$" name)))
+            (when-let [mda (some-> (filing/filing-document filing name)
+                                   ;; too deeply nested HTML
+                                   (as-> content (try (mda-text content reference opts)
+                                                      (catch StackOverflowError _ nil))))]
+              {:text mda :exhibit type})))
+        (filing/filing-exhibits filing)))
+
+(defn- resolve-mda
+  "The items with the text of Management's Discussion and Analysis where the
+   item only refers to it: from exhibit 13 with :exhibit-13? true, else from
+   the end of the filing itself, content, when it is there."
+  [filing content items {:keys [items-map exhibit-13?] :as opts}]
+  (let [[item-id {:keys [text refers-to method] :as item}]
+        (first (filter (fn [[item-id _]] (mda? items-map item-id)) items))
+        annual-report? (or (= :annual-report refers-to)
+                           (and item (not= :cross-reference-index method) (references/index-pages text)))
+        found (or (when (and annual-report? exhibit-13?)
+                    (some-> (exhibit-13-mda filing text opts) (assoc :method :exhibit-13)))
+                  (when (#{:annual-report :same-document} refers-to)
+                    (when-let [mda (mda-text content text (assoc opts :own? true :pages? (= :same-document refers-to)))]
+                      {:text mda :method :same-document})))]
     (if found
       (assoc items item-id (-> (dissoc item :refers-to)
                                (merge found)
-                               (assoc :method :exhibit-13 :reference text)))
+                               (assoc :reference text)))
       items)))
 
 ;;; ---------------------------------------------------------------------------
@@ -1279,8 +1403,9 @@
    Options:
      :items          - set of item ids to extract e.g. #{\"7\" \"1A\"} (default: all)
      :remove-tables? - leave out the text of <table> elements, except item
-                       headings set as a table (default: false); in
-                       plain-text filings, the <TABLE> blocks
+                       headings set as a table and rows that hold sentences,
+                       since some filings set whole pages as tables (default:
+                       false); in plain-text filings, the <TABLE> blocks
      :exhibit-13?    - take the text of Management's Discussion and Analysis
                        from exhibit 13 when the item refers to the annual
                        report (default: false; fetches the exhibit)
@@ -1299,10 +1424,14 @@
    item is found. When the pages are those of another document, such as the
    annual report in an exhibit, :text is the entry of the index.
 
-   An item whose text is in another document, for the most part at least, has
+   An item whose text is elsewhere, for the most part at least, has
    :refers-to, which is :annual-report (\"incorporated by reference to pages 18
-   through 22 of the 1997 Annual Report\"), :proxy (most items 10 to 13) or
-   :exhibit; :text is the reference then. The list of exhibits is not marked.
+   through 22 of the 1997 Annual Report\"), :proxy (most items 10 to 13),
+   :exhibit or, for another place of the filing itself (\"See page F-1\"),
+   :same-document; :text is the reference then. The list of exhibits is not
+   marked. When Management's Discussion and Analysis is found at the end of the
+   filing, such as in an appendix, the item has that text, :method
+   :same-document and :reference, but no :refers-to.
 
    With :exhibit-13? true, Management's Discussion and Analysis is taken from
    the annual report in exhibit 13 when the item refers to it: the item has
@@ -1341,8 +1470,8 @@
                 :else
                 (extract-items-text html target-ids opts))
         marked (mark-references found items-map)]
-    (if exhibit-13?
-      (with-exhibit-13 filing marked opts)
+    (if (seq marked)
+      (resolve-mda filing html marked (assoc opts :exhibit-13? exhibit-13?))
       marked)))
 
 (defn extract-item
@@ -1365,7 +1494,8 @@
    Options:
      :items          - set of item ids to extract (default: all)
      :remove-tables? - leave out the text of <table> elements, except item
-                       headings set as a table (default: false)
+                       headings set as a table and rows that hold sentences
+                       (default: false)
      :exhibit-13?    - take Management's Discussion and Analysis from exhibit
                        13 when the item refers to it (default: false)
      :skip-existing? - skip if output file already exists (default: true)"

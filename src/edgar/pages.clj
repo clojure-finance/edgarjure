@@ -175,7 +175,7 @@
     (str range "(?:\\s*(?:,\\s*and\\b|,|;|and\\b|&)\\s*(?:(?i:pages?)\\s+)?" range ")*+")))
 
 (def ^:private named-pages
-  (re-pattern (str "(?i:\\bpages?):?\\s+(" page-list ")")))
+  (re-pattern (str "(?i:\\bpages?\\b|\\bpp?\\.):?\\s+(" page-list ")")))
 
 (def ^:private last-pages
   "Pages at the end of a line, not after another number, except a year:
