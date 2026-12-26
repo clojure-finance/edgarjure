@@ -331,7 +331,7 @@
 (defn html
   "Fetch the primary document of a filing as a string: HTML for most forms,
    XML for the structured forms (3/4/5, 13F, 13D/G — use e/obj to parse
-   them), plain text for pre-2001 filings."
+   them), plain text for pre-2001 filings, without their exhibits."
   [filing-map]
   (schema/validate! schema/FilingMapArgs {:filing-map filing-map})
   (filing/filing-html filing-map))
@@ -353,24 +353,37 @@
    In a filing without item headings, whose index gives the pages of each
    item, an item has the text of those pages, :method :cross-reference-index,
    :pages and :index-entry (see edgar.extract/extract-items).
+   An item whose text is in another document has :refers-to, which is
+   :annual-report, :proxy or :exhibit; its :text is only the reference then.
+   Leave these out where the text matters, (remove (comp :refers-to val) items).
    Options:
      :only           - set of item ids to extract e.g. #{\"7\" \"1A\"} (default all)
      :remove-tables? - leave the text of tables out (default false)
+     :exhibit-13?    - take the MD&A from the annual report in exhibit 13 when
+                       the item refers to it (default false): :method
+                       :exhibit-13, with :exhibit (\"EX-13.1\") and :reference
    10-Q ids carry their part: \"I-1\"..\"I-4\", \"II-1\"..\"II-6\" (\"I-2\" is MD&A);
    ids are normalized, so \"i 2\" also works."
-  [filing-map & {:keys [only remove-tables?] :or {remove-tables? false}}]
+  [filing-map & {:keys [only remove-tables? exhibit-13?]
+                 :or {remove-tables? false exhibit-13? false}}]
   (schema/validate! schema/FilingMapArgs {:filing-map filing-map})
   (extract/extract-items filing-map
                          :items only
-                         :remove-tables? remove-tables?))
+                         :remove-tables? remove-tables?
+                         :exhibit-13? exhibit-13?))
 
 (defn item
   "Extract a single item section from a filing.
-   Returns {:title \"...\" :text \"...\" :method ...} or nil.
-   (e/item f \"7\")  => {:title \"Management's Discussion...\" :text \"...\" :method :html-heading-boundaries}"
-  [filing-map item-id]
+   Returns {:title \"...\" :text \"...\" :method ...} or nil. The options are
+   :remove-tables? and :exhibit-13?, see items.
+   (e/item f \"7\")  => {:title \"Management's Discussion...\" :text \"...\" :method :html-heading-boundaries}
+   (e/item f \"7\" :exhibit-13? true)"
+  [filing-map item-id & {:keys [remove-tables? exhibit-13?]
+                         :or {remove-tables? false exhibit-13? false}}]
   (schema/validate! schema/FilingMapArgs {:filing-map filing-map})
-  (extract/extract-item filing-map item-id))
+  (extract/extract-item filing-map item-id
+                        :remove-tables? remove-tables?
+                        :exhibit-13? exhibit-13?))
 
 (defn obj
   "Parse a filing into a structured form-specific map via the filing-obj
@@ -485,6 +498,9 @@
   "Return all exhibit entries from a filing's index as a seq of maps.
    Each map has :name :type :description :sequence :size.
    Exhibits have :type values beginning with \"EX-\" (e.g. \"EX-21.1\", \"EX-31.1\").
+   A pre-2001 filing is one file, the complete submission; its exhibits are
+   named by their place in it (\"0000891618-98-001346.txt#4\"), which
+   e/filing-document understands.
 
    Example:
      (def f (e/filing \"AAPL\" :form \"10-K\"))

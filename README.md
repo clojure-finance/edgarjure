@@ -277,6 +277,15 @@ Every map these functions return works directly with `e/html`, `e/text`, `e/item
 ;=> {"7" {:title "Management's Discussion..." :text "..." :method :cross-reference-index
 ;         :pages "18-49" :index-entry "18-49"}}
 
+;; The text of an item can be in another document: :refers-to is :annual-report, :proxy or :exhibit,
+;; and :text only the reference ("incorporated by reference to pages 18 through 22 of the 1997 Annual Report")
+(remove (comp :refers-to val) (e/items f))   ; without them
+
+;; Take the MD&A from the annual report in exhibit 13 (IBM, U.S. Bancorp, Wells Fargo; common in the 1990s)
+(e/item (e/filing "IBM" :form "10-K") "7" :exhibit-13? true)
+;=> {:title "..." :text "..." :method :exhibit-13 :exhibit "EX-13" :reference "..."}
+;   when it is not found there: the reference, with :refers-to
+
 ;; Batch extraction across many filings — saves results to disk as EDN
 (require '[edgar.extract :as extract])
 (extract/batch-extract! (e/filings "AAPL" :form "10-K" :limit 10)
@@ -310,7 +319,7 @@ Every map these functions return works directly with `e/html`, `e/text`, `e/item
 
 `e/tables` skips layout tables and turns each data table into a dataset: column names come from the header row with sub-header rows folded in (period dates, years, units — e.g. `"Three Months Ended September 30, 2026"` or `"2025 Amount (in millions)"`), colspan grids collapse to one column per sub-column (a header spanning two years, or an amount + "% of revenues" pair per year, splits into one column each), `$`/`%`/`)` fragment cells merge into their number, parentheses become negatives, and `—`/`-` placeholders read as nil so the column stays numeric. On iXBRL filings (roughly 2019 onward) the filer's own tagging also lands in column metadata: a numeric column whose cells all carry the same unit and scale gets `{:unit :scale}` — `(meta (ds/column d "Three Months Ended September 30, 2026"))` ⇒ `{:unit "USD" :scale 6 …}` means USD in millions (the displayed value × 10^scale; `"pure"` with `:scale -2` is a percentage, `"shares"` with `:scale 6` share counts in millions). Units spell like `e/facts` units (`"USD"`, `"shares"`, `"USD/shares"`); a column that mixes units — an income statement whose columns hold both totals and per-share lines — carries none rather than a wrong one. Most filings number their exhibits, so `e/exhibit` wants the full type (`"EX-21.1"`, not `"EX-21"`) — list them with `e/exhibits`.
 
-Pre-2001 plain-text filings are parsed line by line (item headings such as `ITEM 7. MANAGEMENT'S DISCUSSION ...`), with the same `:only` filtering; when the index lists only the complete submission text file, that file serves as the primary document. Older variants (10-K405, 10-KT, 10-KSB, 10-QSB, 10-QT) and amendments use the item list of their base form (10-KSB: MD&A is Item 6). `:remove-tables?` leaves out their `<TABLE>` blocks. Known limitations: filings that do not write "Item" in their headings give no items or only the entries of their index; page headers and page numbers stay in the text.
+Pre-2001 plain-text filings are parsed line by line (item headings such as `ITEM 7. MANAGEMENT'S DISCUSSION ...`), with the same `:only` filtering; when the index lists only the complete submission text file, its first document serves as the primary document, and `e/exhibits` lists the others (`"0000891618-98-001346.txt#4"`). Older variants (10-K405, 10-KT, 10-KSB, 10-QSB, 10-QT) and amendments use the item list of their base form (10-KSB: MD&A is Item 6). `:remove-tables?` leaves out their `<TABLE>` blocks. Known limitations: filings that do not write "Item" in their headings give no items or only the entries of their index; page headers and page numbers stay in the text.
 
 ### XBRL Facts and Concept Discovery
 
@@ -604,6 +613,7 @@ Part of the gain comes from first-reported values: Compustat keeps what the fisc
 | `edgar.forms.schedule13` | Schedule 13D/13G parser (>5% beneficial ownership, XML era Dec 2024+) |
 | `edgar.forms.xml` | Shared XML helpers for the form parsers (namespace-prefix-tolerant tag matching; external entities disabled) |
 | `edgar.pages` | Internal: printed page numbers and page references of HTML filings, for `e/items` — not a public API |
+| `edgar.references` | Internal: items that refer to other documents, and the MD&A in an annual report, for `e/items` — not a public API |
 | `edgar.text` | Internal: readable text of parsed HTML, for `e/text` and `e/items` — not a public API |
 | `edgar.util` | Internal helpers (date parsing, period windows, restatement dedup) — not a public API |
 

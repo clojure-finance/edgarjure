@@ -1,6 +1,7 @@
 (ns edgar.extract
   (:require [edgar.filing :as filing]
             [edgar.pages :as pages]
+            [edgar.references :as references]
             [edgar.text :as text]
             [clojure.string :as str]
             [hickory.core :as hickory]
@@ -940,6 +941,13 @@
                 (assoc entry :item-id item-id))))
           (pages/unnamed-entries lines))))
 
+(defn- page-map
+  "The printed pages of an HTML document, see edgar.pages/page-map."
+  [flat-nodes lines]
+  (pages/page-map lines
+                  (pages/break-positions flat-nodes #(+ % (subtree-node-count (nth flat-nodes %))))
+                  (count flat-nodes)))
+
 (defn- index-sections
   "Item id -> {:title :entry :pages :spans} for the items that a cross-reference
    index of the filing refers to by page, spans being [start end] positions in
@@ -960,8 +968,7 @@
     (if (empty? entries)
       {}
       (let [lines (pages/lines pieces)
-            page (pages/page-map flat-nodes lines
-                                 #(+ % (subtree-node-count (nth flat-nodes %))))
+            page (page-map flat-nodes lines)
             entries (->> entries
                          (map #(update % :ranges pages/merge-ranges))
                          (filter (fn [{:keys [ranges]}] (and (seq ranges) (every? page (apply concat ranges)))))
@@ -1186,6 +1193,80 @@
                          :method :plain-text-regex}]))))))
 
 ;;; ---------------------------------------------------------------------------
+;;; Items in other documents
+;;; ---------------------------------------------------------------------------
+
+(defn- mda? [items-map item-id]
+  (boolean (some-> (items-map item-id) (str/starts-with? "Management's Discussion"))))
+
+(defn- mark-references
+  "The items with :refers-to where the text is in another document (see
+   edgar.references/refers-to), except lists of exhibits. Item 14 was one until
+   2003; since then it refers to the proxy statement or to nothing. Item 16,
+   the summary, has the end of the filing after it."
+  [items items-map]
+  (into {}
+        (map (fn [[item-id {:keys [title text method] :as item}]]
+               (let [target (when-not (or (= :cross-reference-index method)
+                                          (re-find #"(?i)\bexhibits?\b" (str title " " (items-map item-id))))
+                              (references/refers-to text (mda? items-map item-id)))
+                     target (case item-id
+                              "14" (#{:proxy} target)
+                              "16" nil
+                              target)]
+                 [item-id (cond-> item target (assoc :refers-to target))])))
+        items))
+
+(defn- annual-report-mda
+  "The text of Management's Discussion and Analysis in an annual report, or
+   nil when it is not found. reference is the text of the item that refers to
+   it."
+  [content reference remove-tables?]
+  (if (text/plain-content? content)
+    (let [lines (references/text-lines content)
+          page (pages/page-map lines (references/text-breaks content) (count content))]
+      (when-let [{:keys [start end]} (references/mda-span lines page reference)]
+        (cond-> (subs content start end)
+          remove-tables? text/remove-sgml-tables
+          true str/trim
+          true not-empty)))
+    (let [tree (hickory/as-hickory (hickory/parse content))
+          flat (flatten-nodes tree)
+          pieces (text/pieces tree)
+          lines (pages/lines pieces)]
+      (when-let [{:keys [start end]} (references/mda-span lines (page-map flat lines) reference)]
+        ;; nothing is left when the report is laid out in tables
+        (not-empty
+         (text/join-pieces (subvec (cond-> pieces
+                                     remove-tables? (blank-tables flat [{:node-index start}]))
+                                   start end)))))))
+
+(defn- with-exhibit-13
+  "The items with the text of Management's Discussion and Analysis from
+   exhibit 13, when the item refers to the annual report and the section is
+   found there."
+  [filing items {:keys [items-map remove-tables?]}]
+  (let [[item-id {:keys [text] :as item}]
+        (first (filter (fn [[item-id {:keys [refers-to]}]]
+                         (and (= :annual-report refers-to) (mda? items-map item-id)))
+                       items))
+        found (when item
+                (some (fn [{:keys [type name]}]
+                        (when (and (re-find #"^EX-13(?!\d)" type)
+                                   (not (re-find #"(?i)\.(?:pdf|jpg|gif)$" name)))
+                          (when-let [mda (some-> (filing/filing-document filing name)
+                                                 ;; too deeply nested HTML
+                                                 (as-> content (try (annual-report-mda content text remove-tables?)
+                                                                    (catch StackOverflowError _ nil))))]
+                            {:text mda :exhibit type})))
+                      (filing/filing-exhibits filing)))]
+    (if found
+      (assoc items item-id (-> (dissoc item :refers-to)
+                               (merge found)
+                               (assoc :method :exhibit-13 :reference text)))
+      items)))
+
+;;; ---------------------------------------------------------------------------
 ;;; Main extraction API
 ;;; ---------------------------------------------------------------------------
 
@@ -1199,6 +1280,9 @@
      :remove-tables? - leave out the text of <table> elements, except item
                        headings set as a table (default: false); in
                        plain-text filings, the <TABLE> blocks
+     :exhibit-13?    - take the text of Management's Discussion and Analysis
+                       from exhibit 13 when the item refers to the annual
+                       report (default: false; fetches the exhibit)
 
    A combined heading such as \"Items 1 and 2. Business and Properties\" is
    returned under its first item (\"1\"); there is no \"2\" then.
@@ -1214,6 +1298,19 @@
    item is found. When the pages are those of another document, such as the
    annual report in an exhibit, :text is the entry of the index.
 
+   An item whose text is in another document, for the most part at least, has
+   :refers-to, which is :annual-report (\"incorporated by reference to pages 18
+   through 22 of the 1997 Annual Report\"), :proxy (most items 10 to 13) or
+   :exhibit; :text is the reference then. The list of exhibits is not marked.
+
+   With :exhibit-13? true, Management's Discussion and Analysis is taken from
+   the annual report in exhibit 13 when the item refers to it: the item has
+   :method :exhibit-13, :exhibit, the type of the exhibit (\"EX-13.1\"), and
+   :reference, what the filing itself says, but no :refers-to. The section
+   begins with its heading, and ends with the pages that the reference names
+   or where the financial statements begin. When it is not found, the item
+   stays as it is, with :refers-to.
+
    10-Q item ids carry their part: \"I-1\" ... \"I-4\", \"II-1\" ... \"II-6\"
    (\"I-2\" is MD&A, \"II-1A\" Risk Factors). User-supplied ids are
    normalized, so \"i 2\" and \"ii-1a\" work too.
@@ -1223,7 +1320,8 @@
      ;=> {\"7\"  {:title \"Management's Discussion...\" :text \"...20k chars...\"
      ;            :method :html-heading-boundaries}
      ;    \"1A\" {:title \"Risk Factors\" :text \"...\" :method :html-heading-boundaries}}"
-  [filing & {:keys [items remove-tables?] :or {remove-tables? false}}]
+  [filing & {:keys [items remove-tables? exhibit-13?]
+             :or {remove-tables? false exhibit-13? false}}]
   (let [form (:form filing)
         items-map (items-for-form form)
         opts {:parts? (= "10-Q" (form-family form))
@@ -1232,21 +1330,26 @@
         target-ids (if items
                      (set (map normalize-item-id items))
                      (set (keys items-map)))
-        html (filing/filing-html filing)]
-    (cond
-      (str/blank? html) {}
+        html (filing/filing-html filing)
+        found (cond
+                (str/blank? html) {}
 
-      (text/html-content? html)
-      (extract-items-html (hickory/as-hickory (hickory/parse html)) target-ids opts)
+                (text/html-content? html)
+                (extract-items-html (hickory/as-hickory (hickory/parse html)) target-ids opts)
 
-      :else
-      (extract-items-text html target-ids opts))))
+                :else
+                (extract-items-text html target-ids opts))
+        marked (mark-references found items-map)]
+    (if exhibit-13?
+      (with-exhibit-13 filing marked opts)
+      marked)))
 
 (defn extract-item
   "Extract a single item section from a filing.
-   Returns {:title \"...\" :text \"...\" :method ...} or nil."
-  [filing item-id]
-  (get (extract-items filing :items #{item-id}) (normalize-item-id item-id)))
+   Returns {:title \"...\" :text \"...\" :method ...} or nil. The options are
+   those of extract-items, without :items."
+  [filing item-id & {:as opts}]
+  (get (extract-items filing (assoc opts :items #{item-id})) (normalize-item-id item-id)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Batch extraction (edgar-crawler analog)
@@ -1262,9 +1365,11 @@
      :items          - set of item ids to extract (default: all)
      :remove-tables? - leave out the text of <table> elements, except item
                        headings set as a table (default: false)
+     :exhibit-13?    - take Management's Discussion and Analysis from exhibit
+                       13 when the item refers to it (default: false)
      :skip-existing? - skip if output file already exists (default: true)"
-  [filing-seq output-dir & {:keys [items remove-tables? skip-existing?]
-                            :or {remove-tables? false skip-existing? true}}]
+  [filing-seq output-dir & {:keys [items remove-tables? exhibit-13? skip-existing?]
+                            :or {remove-tables? false exhibit-13? false skip-existing? true}}]
   (fs/create-dirs output-dir)
   (doall
    (for [f filing-seq
@@ -1272,7 +1377,7 @@
                out-file (fs/path output-dir (str acc ".edn"))]
          :when (or (not skip-existing?) (not (fs/exists? out-file)))]
      (try
-       (let [extracted (extract-items f :items items :remove-tables? remove-tables?)]
+       (let [extracted (extract-items f :items items :remove-tables? remove-tables? :exhibit-13? exhibit-13?)]
          (spit (str out-file) (pr-str extracted))
          {:accession-number acc :status :ok :items (keys extracted)})
        (catch Exception e

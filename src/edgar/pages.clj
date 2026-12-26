@@ -34,7 +34,7 @@
         (finish start end)))
     (vec out)))
 
-(defn- break-positions
+(defn break-positions
   "The positions of the page breaks: rules, and elements with a page-break
    style. A break after an element is at its end. subtree-end gives the
    position after the content of the element at a position."
@@ -129,11 +129,10 @@
    to {:start :end}, positions of the text of the page without its number.
    Pages without a number belong to the next one that has one; the first one
    begins at the page break before it. {} when there are fewer than five
-   numbers."
-  [flat-nodes lines subtree-end]
-  (let [breaks (break-positions flat-nodes subtree-end)
-        end (count flat-nodes)
-        ;; not the break between the page and its number
+   numbers. breaks is the sorted set of the positions of the page breaks, end
+   the position after the last text."
+  [lines breaks end]
+  (let [;; not the break between the page and its number
         page-start (fn [i]
                      (let [before (:end (last (take-while #(< (:start %) i) lines)) 0)]
                        (or (first (rsubseq breaks < before)) 0)))
@@ -203,6 +202,12 @@
   "What begins a reference to something that is not the item itself: \"should
    be read in conjunction with the financial statements on pages 118 to 211\"."
   #"(?i)\bin conjunction with\b|\bshould be read\b|\bfor (?:further|additional|more) information\b|\bsee also\b")
+
+(defn named-ranges
+  "The page ranges that a text names after the word \"page\", the first time it
+   does: \"on pages 18 through 22 of the Annual Report\"."
+  [s]
+  (some-> (re-find named-pages s) second ranges))
 
 (defn- line-references
   "The page ranges that a line of an index names, nil if none."
