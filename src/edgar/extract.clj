@@ -611,11 +611,24 @@
             (into {} (map (fn [[id [n]]] [id n])) single)
             several)))
 
+(defn- displaced-pair?
+  "True when a heading has the title of an item whose own number is that of a
+   third item, or of the first one: two items that swap their numbers, or
+   \"Item 12. Certain Relationships\" before \"Item 13. Exhibits\". One wrong
+   number explains the other then. titles as in moved-items."
+  [titles]
+  (let [own? (fn [id] (some #{id} (titles id)))
+        ;; number -> the items it stands for by mistake
+        others (into {} (map (fn [[id named]]
+                               [id (remove #(or (own? %) (contains? (other-numbers id #{}) %)) named)]))
+                     titles)]
+    (boolean (some (fn [named] (some #(seq (others %)) named)) (vals others)))))
+
 (defn- renumbering
   "Item id in the filing -> usual id, for headings of a 10-K (with :item-id
    and :named, the item of the title) that belong to other numbers, else nil.
-   The MD&A must be one of the moved items, or there must be three; one number
-   may be a mistake. An item without a known title keeps its number, or, when
+   The MD&A must be one of the moved items, or there must be three, or two that
+   belong together (displaced-pair?); one number may be a mistake. An item without a known title keeps its number, or, when
    that is taken, moves as far as the item before it. nil also when two items
    would get the same id, and for a 10-Q filed as a 10-K, whose Item 2 is the
    MD&A."
@@ -624,7 +637,7 @@
                          (update m item-id (fnil into []) (when named [named])))
                        {} (filter #(item-order (:item-id %)) headings))
         moved (moved-items titles)]
-    (when (and (or (some #{"7"} (vals moved)) (<= 3 (count moved)))
+    (when (and (or (some #{"7"} (vals moved)) (<= 3 (count moved)) (displaced-pair? titles))
                (not= "7" (moved "2")))
       (let [;; Item 14 are the exhibits, but another item is the 14 now
             moved (loop [moved moved]

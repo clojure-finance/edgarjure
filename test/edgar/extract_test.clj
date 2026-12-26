@@ -784,6 +784,25 @@
                                                   ["10" "Security Ownership" "The owners."] ["12" "Certain Relationships" "None."]])
                                      "10-K"))))))
 
+(deftest two-items-with-each-others-numbers-test
+  (let [mda ["7" "Management's Discussion and Analysis" "Income rose."]
+        ids (fn [& items] (original-id (sections-of (html-items items) "10-K")))]
+    (testing "2 and 3 swapped, in the body only"
+      (is (= {"2" ["3" "An office."] "3" ["2" "None pending."] "7" [nil "Income rose."]}
+             (ids ["2" "Properties" ""] ["3" "Legal Proceedings" ""] ["7" "Management's Discussion and Analysis" ""]
+                  ["2" "Legal Proceedings" "None pending."] ["3" "Properties" "An office."] mda))))
+    (testing "12 is there twice, and 13 are the exhibits"
+      (is (= {"7" [nil "Income rose."] "12" [nil "The owners."] "13" ["12" "No loans."] "14" [nil "The fees."] "15" ["13" "The list."]}
+             (ids mda ["12" "Security Ownership" "The owners."] ["12" "Certain Relationships" "No loans."]
+                  ["13" "Exhibits" "The list."] ["14" "Principal Accountant Fees" "The fees."]))))
+    (testing "two titles that have nothing to do with each other stay"
+      (is (= {"3" [nil "An office."] "7" [nil "Income rose."] "12" [nil "Paid."]}
+             (ids ["3" "Properties" "An office."] mda ["12" "Executive Compensation" "Paid."]))))
+    (testing "statements of a 10-Q in the financial statements of a 10-K"
+      (is (= #{"1" "7" "8"}
+             (set (keys (ids ["1" "Business" "We are a bank."] mda ["8" "Financial Statements" "Sheets."]
+                             ["1" "Financial Statements" "More sheets."]))))))))
+
 (deftest comments-in-headings-test
   (testing "Continental Airlines 2010: a comment is not the title"
     (is (= {"1" {:title "Business." :text "We fly." :method :html-heading-boundaries}}
