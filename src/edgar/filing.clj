@@ -92,15 +92,42 @@
   [{:keys [cik accessionNumber]} doc-name]
   (core/archive-url cik accessionNumber doc-name))
 
+(defn submission-documents
+  "The documents in a complete submission text file, in order, as maps of
+   :type, :sequence and :description (\"\" when not given) and :body, the text
+   between the <TEXT> tags. A document ends where the next one begins, also
+   when its closing tag is missing."
+  [submission]
+  (for [doc (rest (str/split submission #"(?m)^<DOCUMENT>"))
+        :let [[head body] (str/split doc #"(?m)^<TEXT>" 2)
+              tag (fn [t] (str/trim (or (second (re-find (re-pattern (str "(?m)^<" t ">(.*)$")) head)) "")))]]
+    {:type (tag "TYPE")
+     :sequence (tag "SEQUENCE")
+     :description (tag "DESCRIPTION")
+     :body (first (str/split (or body "") #"(?m)^</(?:TEXT|DOCUMENT)>" 2))}))
+
+(defn- submission-only
+  "The name of the complete submission text file when the index lists no
+   documents (pre-2001), else nil."
+  [index]
+  (let [{:keys [sequence name]} (primary-doc index)]
+    (when (and name (not= "1" (str sequence)))
+      name)))
+
 (defn filing-html
   "Fetch the primary document of a filing as a string — HTML for most
    forms, XML for the structured forms (3/4/5, 13F, 13D/G), plain text for
-   pre-2001 filings."
+   pre-2001 filings. When the index lists only the complete submission text
+   file (pre-2001), it is the first document in that file, without the
+   exhibits."
   [filing]
   (let [idx (filing-index filing)
         primary (primary-doc idx)]
     (when primary
-      (core/edgar-get (filing-doc-url filing (:name primary)) :raw? true))))
+      (let [content (core/edgar-get (filing-doc-url filing (:name primary)) :raw? true)]
+        (or (when (submission-only idx)
+              (:body (first (submission-documents content))))
+            content)))))
 
 (defn filing-text
   "Fetch the primary document of a filing as plain text (HTML stripped).
@@ -115,9 +142,15 @@
       (text/html-text (hickory/as-hickory (hickory/parse html))))))
 
 (defn filing-document
-  "Fetch a specific named document from a filing as a string."
+  "Fetch a specific named document from a filing as a string. A name such as
+   \"0000891618-98-001346.txt#4\", as filing-exhibits gives for pre-2001
+   filings, is the fourth document in that complete submission text file; nil
+   when it has fewer."
   [filing doc-name & {:keys [raw?] :or {raw? true}}]
-  (core/edgar-get (filing-doc-url filing doc-name) :raw? raw?))
+  (if-let [[_ file n] (re-matches #"(.+\.txt)#(\d+)" doc-name)]
+    (:body (nth (submission-documents (core/edgar-get (filing-doc-url filing file) :raw? true))
+                (dec (parse-long n)) nil))
+    (core/edgar-get (filing-doc-url filing doc-name) :raw? raw?)))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Filing save to disk (sec-edgar-downloader analog)
@@ -190,25 +223,37 @@
 ;;; Exhibit and XBRL document access
 ;;; ---------------------------------------------------------------------------
 
+(defn- filing-files
+  "The files of a filing's index. When it lists only the complete submission
+   text file (pre-2001), the documents in that file, each named by the file
+   and its place in it (\"0000891618-98-001346.txt#4\")."
+  [filing]
+  (let [idx (filing-index filing)
+        file (submission-only idx)]
+    (if file
+      (map-indexed (fn [i {:keys [body] :as doc}]
+                     (-> (dissoc doc :body)
+                         (assoc :name (str file "#" (inc i))
+                                :size (str (count body)))))
+                   (submission-documents (core/edgar-get (filing-doc-url filing file) :raw? true)))
+      (:files idx))))
+
 (defn filing-exhibits
-  "Return all exhibit entries from a filing's index as a seq of maps.
+  "Return all exhibit entries of a filing as a seq of maps.
    Each map has :name :type :description :sequence :size.
    Exhibits have :type values beginning with \"EX-\" (e.g. \"EX-21\", \"EX-31.1\").
-   Fetch an exhibit's content with (filing-document filing (:name exhibit))."
+   Fetch an exhibit's content with (filing-document filing (:name exhibit)).
+   When the index lists only the complete submission text file (pre-2001), they
+   are read from that file."
   [filing]
-  (let [idx (filing-index filing)]
-    (->> (:files idx)
-         (filter #(some-> (:type %) (str/starts-with? "EX-"))))))
+  (filter #(some-> (:type %) (str/starts-with? "EX-")) (filing-files filing)))
 
 (defn filing-exhibit
   "Return the first exhibit entry matching exhibit-type (e.g. \"EX-21\").
    Returns nil if no matching exhibit is found.
    Fetch its content with (filing-document filing (:name exhibit))."
   [filing exhibit-type]
-  (let [idx (filing-index filing)]
-    (->> (:files idx)
-         (filter #(= exhibit-type (:type %)))
-         first)))
+  (first (filter #(= exhibit-type (:type %)) (filing-files filing))))
 
 (defn filing-xbrl-docs
   "Return all XBRL-related document entries from a filing's index as a seq of maps.

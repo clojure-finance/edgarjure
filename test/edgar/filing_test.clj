@@ -488,6 +488,40 @@
                   {:files [doc {:sequence "" :description "Complete submission text file"
                                 :name "0000320193-25-000079.txt" :type "" :size "2"}]}))))))
 
+(deftest submission-documents-test
+  (let [submission (str "<SEC-DOCUMENT>x.txt : 19960103\n"
+                        "<DOCUMENT>\n<TYPE>10-K\n<SEQUENCE>1\n<DESCRIPTION>FORM 10-K\n<TEXT>\nThe filing.\n"
+                        "<DOCUMENT>\n<TYPE>EX-13.1\n<SEQUENCE>4\n<TEXT>\nThe report.\n</TEXT>\n</DOCUMENT>\n"
+                        "<DOCUMENT>\n<TYPE>EX-27\n<SEQUENCE>5\n<TEXT>\nThe data.\n</TEXT>\n</DOCUMENT>\n</SEC-DOCUMENT>\n")
+        f {:cik "1" :accessionNumber "0000000001-96-000001"}
+        txt {:sequence "" :description "Complete submission text file" :name "0000000001-96-000001.txt" :type "" :size "9"}
+        urls (atom [])
+        with (fn [files g]
+               (with-redefs [filing/filing-index (fn [_] {:files files})
+                             edgar.core/edgar-get (fn [url & _] (swap! urls conj url) submission)]
+                 (g)))]
+    (testing "a document without a closing tag ends at the next one (0000825410-96-000002)"
+      (is (= [["10-K" "1" "FORM 10-K" "The filing."] ["EX-13.1" "4" "" "The report."] ["EX-27" "5" "" "The data."]]
+             (map (juxt :type :sequence :description (comp str/trim :body)) (filing/submission-documents submission)))))
+    (testing "when the index only lists the submission, the filing is its first document"
+      (is (= "The filing." (str/trim (with [txt] #(filing/filing-html f))))))
+    (testing "and the exhibits are named by their place in it"
+      (is (= [["EX-13.1" "0000000001-96-000001.txt#2"] ["EX-27" "0000000001-96-000001.txt#3"]]
+             (with [txt] #(mapv (juxt :type :name) (filing/filing-exhibits f)))))
+      (is (= "0000000001-96-000001.txt#3" (:name (with [txt] #(filing/filing-exhibit f "EX-27")))))
+      (reset! urls [])
+      (is (= "The report." (str/trim (with [txt] #(filing/filing-document f "0000000001-96-000001.txt#2")))))
+      (is (= ["https://www.sec.gov/Archives/edgar/data/1/000000000196000001/0000000001-96-000001.txt"] @urls))
+      (is (nil? (with [txt] #(filing/filing-document f "0000000001-96-000001.txt#9")))))
+    (testing "an index with documents is used as it is"
+      (let [files [{:sequence "1" :type "10-K" :name "a.txt"} {:sequence "2" :type "EX-13" :name "b.txt"} txt]]
+        (is (= submission (with files #(filing/filing-html f))))
+        (is (= ["b.txt"] (with files #(mapv :name (filing/filing-exhibits f)))))))
+    (testing "a file without documents stays whole"
+      (is (= "plain" (with-redefs [filing/filing-index (fn [_] {:files [txt]})
+                                   edgar.core/edgar-get (fn [& _] "plain")]
+                       (filing/filing-html f)))))))
+
 (deftest xbrl-docs-test
   (testing "linkbases, schema and the inline-XBRL extracted instance; not the HTML or exhibits"
     (with-redefs [filing/filing-index
