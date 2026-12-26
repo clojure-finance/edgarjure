@@ -630,7 +630,7 @@
    The MD&A must be one of the moved items, or there must be three, or two that
    belong together (displaced-pair?); one number may be a mistake. An item without a known title keeps its number, or, when
    that is taken, moves as far as the item before it. nil also when two items
-   would get the same id, and for a 10-Q filed as a 10-K, whose Item 2 is the
+   would get the same id, and for the numbers of Form 10-Q, whose Item 2 is the
    MD&A."
   [headings]
   (let [titles (reduce (fn [m {:keys [item-id named]}]
