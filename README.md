@@ -161,7 +161,7 @@ clj -M:clerk:nrepl
 
 ## The `edgar.api` Namespace
 
-`edgar.api` is the recommended entry point. Require it as `[edgar.api :as e]` and you have access to everything. The core query functions (company lookup, filings, statements, search, frames, panels, tables) validate their arguments with Malli at entry — bad inputs throw informative `ex-info` errors, and so does an unknown option (`:asof` → "should be spelled :as-of").
+`edgar.api` is the recommended entry point. Require it as `[edgar.api :as e]` and you have access to everything. Its functions validate their arguments with Malli at entry — bad inputs throw informative `ex-info` errors, and so does an unknown option (`:asof` → "should be spelled :as-of").
 
 ### Company Lookup
 
@@ -182,6 +182,7 @@ clj -M:clerk:nrepl
 ;    :sic-description "Electronic Computers" :state-of-inc "CA"
 ;    :fiscal-year-end "0926" :tickers ["AAPL"]
 ;    :addresses {:business {:street1 "ONE APPLE PARK WAY" :city "CUPERTINO" ...} ...}
+;    :former-names [{:name "APPLE INC" :from "2007-01-10" :to "2019-08-05"} ...]
 ;    ...}
 ```
 
@@ -609,9 +610,9 @@ Part of the gain comes from first-reported values: Compustat keeps what the fisc
 
 | Namespace | Role |
 |---|---|
-| `edgar.api` | Unified entry point — wraps all namespaces; core query functions Malli-validated |
+| `edgar.api` | Unified entry point — wraps all namespaces; arguments Malli-validated |
 | `edgar.core` | HTTP client, in-memory caches (JSON: 5 min metadata / 1 hr XBRL; raw documents: 64 entries, 1 hr; both bounded in size), opt-in cross-session disk cache, timeouts, exponential backoff retry, Bucket4j rate limiter (9 req/s) |
-| `edgar.schema` | Malli schemas and the `validate!` helper used by the core `edgar.api` query functions |
+| `edgar.schema` | Malli schemas and the `validate!` helper that `edgar.api` checks arguments with |
 | `edgar.company` | Ticker↔CIK resolution, entity search, shaped metadata |
 | `edgar.filings` | Filing index queries, pagination for large filers, amendment handling, daily and quarterly master indexes, EFTS full-text search |
 | `edgar.filing` | Individual filing content, accession number lookup, filing index, save to disk, `filing-obj` multimethod, exhibit API |
@@ -630,8 +631,8 @@ Part of the gain comes from first-reported values: Compustat keeps what the fisc
 | `edgar.forms.schedule13` | Schedule 13D/13G parser (>5% beneficial ownership, XML era Dec 2024+) |
 | `edgar.forms.xml` | Shared XML helpers for the form parsers (namespace-prefix-tolerant tag matching; external entities disabled) |
 | `edgar.pages` | Internal: printed page numbers and page references of filings, for `e/items` — not a public API |
-| `edgar.references` | Internal: items that refer to other documents, and the MD&A in an annual report, for `e/items` — not a public API |
-| `edgar.text` | Internal: readable text of parsed HTML, for `e/text` and `e/items` — not a public API |
+| `edgar.references` | Internal: items whose text is in another document or place of the filing, and the MD&A there, for `e/items` — not a public API |
+| `edgar.text` | Internal: readable text of filings (HTML and plain text), for `e/text`, `e/items` and `e/tables` — not a public API |
 | `edgar.util` | Internal helpers (date parsing, period windows, restatement dedup) — not a public API |
 
 ## Conventions
@@ -663,10 +664,10 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (361 tests, 2236 assertions, no network)
+# Run offline unit tests (362 tests, 2242 assertions, no network)
 clj -M:test
 
-# Run live integration tests (37 tests, 188 assertions; manual only, requires network)
+# Run live integration tests (37 tests, 189 assertions; manual only, requires network)
 clj -M:test-integration
 ```
 

@@ -2,6 +2,7 @@
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [clojure.string :as str]
             [clojure.java.io :as io]
+            [babashka.fs :as fs]
             [edgar.core :as core]
             [edgar.api :as e]
             [edgar.company]
@@ -47,7 +48,8 @@
       (is (map? m))
       (is (contains? m :sic))
       (is (contains? m :fiscal-year-end))
-      (is (contains? m :addresses)))))
+      (is (contains? m :addresses))
+      (is (some #{{:name "APPLE COMPUTER INC" :from "1994-01-26" :to "2007-01-04"}} (:former-names m))))))
 
 (deftest search-companies-test
   (testing "search matches current entity names, best match first"
@@ -243,10 +245,7 @@
 
 (deftest exhibit-test
   (testing "exhibit returns a map for a known type"
-    (let [ex (e/exhibit *aapl-10k* "EX-21")]
-      (is (or (nil? ex) (map? ex)))
-      (when ex
-        (is (= "EX-21" (:type ex))))))
+    (is (= "EX-21.1" (:type (e/exhibit *aapl-10k* "EX-21.1")))))
   (testing "exhibit returns nil for a non-existent type"
     (is (nil? (e/exhibit *aapl-10k* "EX-99999")))))
 
@@ -267,16 +266,17 @@
       (is (= "0000320193-94-000016.txt" (:primaryDocument (e/filing-by-accession "0000320193-94-000016")))))))
 
 (deftest save-test
-  (testing "save! writes the primary document and returns a path"
-    (let [tmp (System/getProperty "java.io.tmpdir")
-          path (e/save! *aapl-10k* tmp)]
-      (is (string? path))
-      (is (.exists (io/file path)))))
-  (testing "save-all! writes multiple files and returns seq of paths"
-    (let [tmp (System/getProperty "java.io.tmpdir")
-          paths (e/save-all! *aapl-10k* tmp)]
-      (is (seq paths))
-      (is (every? string? paths)))))
+  (let [tmp (fs/create-temp-dir)]
+    (try
+      (testing "save! writes the primary document and returns a path"
+        (let [path (e/save! *aapl-10k* tmp)]
+          (is (string? path))
+          (is (.exists (io/file path)))))
+      (testing "save-all! writes multiple files and returns seq of paths"
+        (let [paths (e/save-all! *aapl-10k* tmp)]
+          (is (< 1 (count paths)))
+          (is (every? #(.exists (io/file %)) paths))))
+      (finally (fs/delete-tree tmp)))))
 
 ;; ---------------------------------------------------------------------------
 ;; XBRL facts

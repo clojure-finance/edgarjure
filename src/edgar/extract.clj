@@ -232,10 +232,11 @@
 ;;; ---------------------------------------------------------------------------
 
 (defn- leading-text
-  "The start of edgar.text/node-text: at least the first n non-blank characters, or all
-   of it when there are fewer. Every kind of space is an ordinary one: some
-   filing software writes \"Item&#8201;5.02\" with a thin space. Elements nest, so building the whole text of
-   each one would take time that grows with size times depth."
+  "The start of edgar.text/node-text: at least the first n non-blank
+   characters, or all of it when there are fewer. Every kind of space is an
+   ordinary one: some filing software writes \"Item&#8201;5.02\" with a thin
+   space. Elements nest, so building the whole text of each one would take time
+   that grows with size times depth."
   [node n]
   (let [sb (StringBuilder.)]
     (letfn [(append [^long seen ^String s]
@@ -560,9 +561,10 @@
    :node-index. Page headers and headings with another item's title do not
    count (see tidy-headings; the latter may stay as a boundary without an
    :item-id). Deduplicates by taking the *last* match per item-id to skip
-   TOC entries, unless that one is out of place (see drop-strays). A match in a larger table (an exhibit list) only counts when
-   the item has no other, and one in a list of items (a table of contents, a
-   cross-reference index at the end) comes last (see mark-tables).
+   TOC entries, unless that one is out of place (see drop-strays). A match in a
+   larger table (an exhibit list) only counts when the item has no other, and
+   one in a list of items (a table of contents, a cross-reference index at the
+   end) comes last (see mark-tables).
 
    :body-start is where the section body begins in the flat node sequence.
    For a genuine heading node (short text) the heading's own subtree is
@@ -948,9 +950,11 @@
                           (assoc :item-id item-id :title title))))))
           (partition-all 2 1 boundaries))))
 
-(def ^:private mda-ids
-  "The ids of Management's Discussion and Analysis in a 10-K and 10-Q."
-  #{"7" "I-2"})
+(defn- mda?
+  "True for the id of Management's Discussion and Analysis: 7 in a 10-K, 6 in a
+   10-KSB, I-2 in a 10-Q."
+  [items-map item-id]
+  (boolean (some-> (items-map item-id) (str/starts-with? "Management's Discussion"))))
 
 (defn- signs
   "Phrases that show that a page belongs to an item: the first two words of
@@ -993,7 +997,7 @@
         entries (if (seq boundaries)
                   (index-entries flat-nodes pieces boundaries items-map)
                   (unnamed-index-entries (pages/lines pieces) items-map))
-        entries (if (some #(and (mda-ids (:item-id %)) (range? %)) entries)
+        entries (if (some #(and (mda? items-map (:item-id %)) (range? %)) entries)
                   entries
                   (filter range? entries))]
     (if (empty? entries)
@@ -1288,9 +1292,6 @@
 ;;; ---------------------------------------------------------------------------
 ;;; Items in other documents
 ;;; ---------------------------------------------------------------------------
-
-(defn- mda? [items-map item-id]
-  (boolean (some-> (items-map item-id) (str/starts-with? "Management's Discussion"))))
 
 (defn- mark-references
   "The items with :refers-to where the text is in another document (see

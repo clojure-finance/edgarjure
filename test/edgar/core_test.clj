@@ -517,4 +517,16 @@
           (fn [url]
             (binding [core/*transfer-timeout-ms* 300]
               (is (re-find #"Transfer not finished within 300 ms" (str (ex-message (fetch url)))))
+              (is (= 1 @connections))))))
+      (testing "an interrupted request ends at once, without a retry"
+        (reset! connections 0)
+        (with-server (fn [_] (swap! connections inc))
+          (fn [url]
+            (let [result (promise)
+                  thread (Thread. #(deliver result (try (core/edgar-get url :cache :none)
+                                                        (catch Throwable t t))))]
+              (.start thread)
+              (loop [n 0] (when (and (zero? @connections) (< n 500)) (Thread/sleep 10) (recur (inc n))))
+              (.interrupt thread)
+              (is (instance? InterruptedException (deref result 5000 :hangs)))
               (is (= 1 @connections)))))))))

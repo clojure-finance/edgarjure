@@ -178,6 +178,11 @@
   (testing "only first pages: where the items end is not known"
     (let [r (items (filing str [["1A" "Risk Factors" "5"] ["2" "Properties" "6"] ["7" "Management’s Discussion and Analysis" "2"]]))]
       (is (= "2" (get-in r ["7" :text])))))
+  (testing "a 10-KSB, whose MD&A is item 6 and not 7"
+    (let [html (filing str [["2" "Description of Property" "6"] ["6" "Management’s Discussion and Analysis" "2-5"]
+                            ["7" "Financial Statements" "8"]])]
+      (with-redefs [edgar.filing/filing-html (constantly html)]
+        (is (= ["2-5" "8"] (map #(:pages (get (extract/extract-items {:form "10-KSB"}) %)) ["6" "7"]))))))
   (testing "pages that the filing does not have"
     (let [r (items (filing str (conj entries ["15" "Exhibits" "40-42"])))]
       (is (= "40-42" (get-in r ["15" :text])))

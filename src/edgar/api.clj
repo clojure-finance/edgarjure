@@ -146,7 +146,7 @@
      ;    :ein \"942404110\" :phone \"(408) 996-1010\"
      ;    :addresses {:business {:street1 ... :city ... :state ... :zip ...}
      ;                :mailing  {:street1 ... :city ... :state ... :zip ...}}
-     ;    :former-names []}"
+     ;    :former-names [{:name \"APPLE INC\" :from \"2007-01-10\" :to \"2019-08-05\"} ...]}"
   [ticker-or-cik]
   (schema/validate! schema/CompanyArgs {:ticker-or-cik ticker-or-cik})
   (company/company-metadata ticker-or-cik))
@@ -353,7 +353,8 @@
    :proxy, :exhibit or :same-document (\"See page F-1\"); its :text is only the
    reference then. An MD&A at the end of the filing itself, such as in an
    appendix, is taken from there: :method :same-document, with :reference.
-   Leave these out where the text matters, (remove (comp :refers-to val) items).
+   Where the text matters, leave out the items that are only a reference:
+   (remove (comp :refers-to val) items).
    Options:
      :only           - set of item ids to extract e.g. #{\"7\" \"1A\"} (default all)
      :remove-tables? - leave the text of tables out, except rows that hold

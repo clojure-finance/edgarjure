@@ -119,6 +119,12 @@
      :country-code (:countryCode addr)
      :foreign? (= 1 (:isForeignLocation addr))}))
 
+(defn- iso-day
+  "The date of an SEC timestamp such as \"2007-01-10T05:00:00.000Z\", which is
+   midnight in New York."
+  [timestamp]
+  (some->> timestamp (re-find #"^\d{4}-\d{2}-\d{2}")))
+
 (defn company-metadata
   "Return a shaped metadata map for a company from the SEC submissions endpoint.
    Accepts ticker or CIK. Extracts the most useful fields from the raw response.
@@ -137,9 +143,10 @@
       :fiscal-year-end   \"0926\"   ; MMDD format as returned by SEC
       :ein               \"942404110\"
       :phone             \"(408) 996-1010\"
-      :website           \"\"
+      :website           nil        ; nil when the SEC has none
+      :investor-website  nil
       :addresses         {:business {...} :mailing {...}}
-      :former-names      [{:name \"...\" :date \"...\"}]}"
+      :former-names      [{:name \"APPLE INC\" :from \"2007-01-10\" :to \"2019-08-05\"} ...]}"
   [ticker-or-cik]
   (let [raw (get-company ticker-or-cik)]
     {:cik (core/pad-cik (:cik raw))
@@ -159,7 +166,8 @@
      :investor-website (not-empty (:investorWebsite raw))
      :addresses {:business (shape-address (get-in raw [:addresses :business]))
                  :mailing (shape-address (get-in raw [:addresses :mailing]))}
-     :former-names (mapv #(hash-map :name (:name %) :date (:date %))
+     :former-names (mapv (fn [{:keys [name from to]}]
+                           {:name name :from (iso-day from) :to (iso-day to)})
                          (:formerNames raw))}))
 
 ;;; ---------------------------------------------------------------------------

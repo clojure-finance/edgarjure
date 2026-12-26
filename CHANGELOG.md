@@ -4,6 +4,11 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- `:former-names` of `e/company-metadata` has the dates of each name, `{:name "APPLE COMPUTER INC" :from "1994-01-26" :to "2007-01-04"}`. Before, it had a `:date` that was always nil.
+- Interrupting a request (in the REPL, or by cancelling a future) ends it. Before, the interrupt counted as a connection error, and the request was sent up to three more times.
+- In a 10-KSB without item headings, `e/items` looks for the pages of the MD&A at Item 6, as in that form, and not at Item 7. The items for which the index gives a single page are no longer missing then.
+
 ## [0.5.11] — 2026-12-26
 
 ### Breaking
@@ -15,7 +20,6 @@ All notable changes to edgarjure are documented here.
 - `e/panel` reports the companies it leaves out (unknown ticker, no XBRL facts, HTTP error): a warning on `*err*` names them, and `(:failed (meta panel))` has a `{:ticker :type :status :message}` map for each. Before, they were missing without a sign. A missing identity throws.
 - A warning when the SEC has no FSDS file for a quarter (yet), so that its 10-Ks are reclassified without FSDS.
 - `edgar.core/*read-timeout-ms*` (30 s until the SEC begins its answer, then a retry) and `edgar.core/*transfer-timeout-ms*` (10 min for a whole request). Before, a server that did not answer blocked the caller for good.
-
 - An MD&A that is only a reference to another place of the filing itself has the text from there: "attached as part of Appendix B", "included at pages F-1 through F-9 of this Annual Report". The item has `:method :same-document` and the `:reference`. The same when it names the annual report, but the text is at the end of the 10-K. Of 1,320 random 10-Ks of 1996 to 2010, 16 MD&As now have their text.
 - `:refers-to :same-document` marks the other items of that kind, mostly Item 8 ("See page F-1"), and an MD&A that is not found. **Code that drops every item with `:refers-to` now drops these as well**; their `:text` was only the reference before, too.
 

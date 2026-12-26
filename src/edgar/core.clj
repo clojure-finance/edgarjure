@@ -375,7 +375,8 @@
    Uses :throw-exceptions? false so all HTTP status codes are returned as response maps
    rather than thrown — enabling status-based retry logic to work correctly.
    Transport-level exceptions (no answer within *read-timeout-ms*, connection
-   resets) are also retried; a transfer over *transfer-timeout-ms* is not.
+   resets) are also retried; a transfer over *transfer-timeout-ms* is not, nor
+   is one whose thread is interrupted (InterruptedException).
    Returns the response map on success.
    Throws ex-info ::http-error on exhausted retries or non-retryable 4xx."
   [url opts]
@@ -383,6 +384,8 @@
     (throttle!)
     (let [resp (try
                  (get-within-deadline url opts)
+                 ;; the caller wants to stop, not to try again
+                 (catch InterruptedException e (throw e))
                  (catch Exception e
                    (if (< attempt max-retries)
                      (do (Thread/sleep (long (* retry-base-ms (long (Math/pow 2 attempt)))))

@@ -250,3 +250,20 @@
               m2 (#'edgar.company/tickers-by-ticker)]
           (is (identical? m1 m2) "same map object returned on repeated calls")
           (is (= 1 @call-count) "edgar-get called only once across both calls"))))))
+
+(deftest company-metadata-test
+  (testing "shapes a submissions response (AAPL, captured 2026-12-26)"
+    (with-redefs [core/edgar-get
+                  (fn [& _]
+                    {:cik "0000320193" :name "Apple Inc." :tickers ["AAPL"] :sic "3571" :website ""
+                     :addresses {:business {:street1 "ONE APPLE PARK WAY" :street2 nil :city "CUPERTINO"
+                                            :stateOrCountry "CA" :zipCode "95014" :isForeignLocation nil}}
+                     :formerNames [{:name "APPLE INC" :from "2007-01-10T05:00:00.000Z" :to "2019-08-05T04:00:00.000Z"}
+                                   {:name "APPLE COMPUTER INC" :from "1994-01-26T05:00:00.000Z" :to "2007-01-04T05:00:00.000Z"}]})]
+      (let [m (company/company-metadata 320193)]
+        (is (= [{:name "APPLE INC" :from "2007-01-10" :to "2019-08-05"}
+                {:name "APPLE COMPUTER INC" :from "1994-01-26" :to "2007-01-04"}]
+               (:former-names m)))
+        (is (= {:street1 "ONE APPLE PARK WAY" :city "CUPERTINO" :state "CA" :zip "95014" :foreign? false}
+               (select-keys (get-in m [:addresses :business]) [:street1 :city :state :zip :foreign?])))
+        (is (nil? (:website m)))))))
