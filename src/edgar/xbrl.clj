@@ -98,11 +98,6 @@
       (= sort :desc) (ds/sort-by #(get % :end) #(compare %2 %1))
       (= sort :asc) (ds/sort-by #(get % :end) compare))))
 
-;;; ---------------------------------------------------------------------------
-;;; Concept frames — cross-sectional data for a given concept + period
-;;; https://data.sec.gov/api/xbrl/frames/us-gaap/{concept}/{unit}/CY{year}Q{q}I.json
-;;; ---------------------------------------------------------------------------
-
 (defn get-concepts
   "Return a dataset of all XBRL concepts available for a CIK.
    Columns: :taxonomy :concept :label :description
@@ -116,6 +111,11 @@
                 :label (get details :label "")
                 :description (get details :description "")})]
     (ds/->dataset rows {:dataset-name (str (:entityName facts-map) " concepts")})))
+
+;;; ---------------------------------------------------------------------------
+;;; Concept frames — cross-sectional data for a given concept + period
+;;; https://data.sec.gov/api/xbrl/frames/us-gaap/{concept}/{unit}/CY{year}Q{q}I.json
+;;; ---------------------------------------------------------------------------
 
 (defn concept-frame-url
   "Build the frames endpoint URL for a cross-sectional concept fetch."

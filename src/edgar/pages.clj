@@ -5,7 +5,8 @@
    the public API.
 
    Positions are those of the text pieces of a document (edgar.text/pieces); in
-   plain text, those of characters (edgar.references/text-lines). A page is [prefix number], [\"\" 21] or [\"A-\" 2]."
+   plain text, those of characters (edgar.references/text-lines). A page is
+   [prefix number], [\"\" 21] or [\"A-\" 2]."
   (:require [clojure.string :as str]))
 
 ;;; ---------------------------------------------------------------------------
@@ -331,9 +332,9 @@
 
 (defn heading-position
   "The position of the first line within span that is one of the captions, or
-   begins with it in capitals (see heading-text), or nil. Of two long ones, one may be the beginning of the other
-   (\"Management's Discussion and Analysis\"). Lines that end in a number are
-   entries of a table of contents."
+   begins with it in capitals (see heading-text), or nil. Of two long ones, one
+   may be the beginning of the other (\"Management's Discussion and Analysis\").
+   Lines that end in a number are entries of a table of contents."
   [lines span captions]
   (let [captions (remove str/blank? (map letters captions))
         same? (fn [line]

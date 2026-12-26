@@ -43,7 +43,7 @@
           slipset/deps-deploy {:mvn/version "0.2.2"}}
    :ns-default build}
 
-  ;; Clerk notebook: clj -M:clerk then (clerk/serve! ...) — see examples/notebook.clj
+  ;; Clerk notebook: clj -M:clerk:nrepl, then see examples/notebook.clj
   :clerk
   {:extra-deps {io.github.nextjournal/clerk {:mvn/version "0.17.1102"}}
    :extra-paths ["examples"]}}}

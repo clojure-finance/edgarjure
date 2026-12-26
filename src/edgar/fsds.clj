@@ -232,9 +232,9 @@
 (defn cached-quarter!
   "Path of the year/quarter FSDS zip in the local cache, downloading it on
    first use. Returns nil when the quarter isn't published (404 remembered
-   for the session, with a warning) or the cache is disabled and no :dir is given. Transient
-   failures (timeouts, 5xx, disk errors) rethrow WITHOUT marking the quarter
-   missing, so a later call can retry."
+   for the session, with a warning) or the cache is disabled and no :dir is
+   given. Transient failures (timeouts, 5xx, disk errors) rethrow WITHOUT
+   marking the quarter missing, so a later call can retry."
   [year quarter & {:keys [dir]}]
   (let [dir (or dir (when (cache-enabled?) (active-dir)))]
     (when (and dir (not (@missing-quarters [year quarter])))

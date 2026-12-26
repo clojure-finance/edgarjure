@@ -89,9 +89,8 @@
    forward-looking information or the like. It is enough in a longer one when
    it says that the information is incorporated by reference. Another place of
    the filing only counts when the first sentence names it, and not beside a
-   table of figures. The introduction
-   to the next part of a filing, below a PART heading, does not count, nor do
-   the signatures."
+   table of figures. The introduction to the next part of a filing, below a
+   PART heading, does not count, nor do the signatures."
   [text mda?]
   (let [size-limit 4000
         n (count text)]
