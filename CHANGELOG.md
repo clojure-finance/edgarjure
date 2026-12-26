@@ -4,6 +4,8 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+## [0.5.11] — 2026-12-26
+
 ### Breaking
 - An unknown option throws instead of being ignored, with a suggestion for a misspelled one: `(e/income "AAPL" :asof "2015-01-01")` returned today's data without a word, and now fails with `:asof ["should be spelled :as-of"]`. This holds for every function of `edgar.api` and for `download-filings!`, `download-batch!`, `download-index!`, `batch-extract!` and `compare-to-benchmark`. An option that a function never used is unknown to it as well, such as `:industry` for `e/balance` or `:concepts` for `e/financials`.
 - Income statements throw when the SIC code of the company cannot be read. Before, the company was taken for an industrial one, and a bank lost most of its line items; `:industry` avoids the lookup.
@@ -474,7 +476,8 @@ Initial release.
 - HTTP layer: SEC User-Agent identity (`e/init!`), 10 requests/second rate limiter, in-memory TTL cache, retry with exponential backoff on 429/5xx.
 - Four unused dependencies (`next.jdbc`, `honeysql`, `sqlite-jdbc`, `datajure`) moved to an optional `:future` alias.
 
-[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.10...HEAD
+[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.11...HEAD
+[0.5.11]: https://github.com/clojure-finance/edgarjure/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/clojure-finance/edgarjure/compare/v0.5.9...v0.5.10
 [0.5.9]: https://github.com/clojure-finance/edgarjure/compare/v0.5.8...v0.5.9
 [0.5.8]: https://github.com/clojure-finance/edgarjure/compare/v0.5.7...v0.5.8

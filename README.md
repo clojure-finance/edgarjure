@@ -37,7 +37,7 @@ Pull a company's income statement in two lines. Screen an XBRL line item across 
 
 ```clojure
 ;; deps.edn
-{:deps {com.github.clojure-finance/edgarjure {:mvn/version "0.5.10"}}}
+{:deps {com.github.clojure-finance/edgarjure {:mvn/version "0.5.11"}}}
 ```
 
 ## Getting Started
@@ -663,7 +663,7 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (355 tests, 2189 assertions, no network)
+# Run offline unit tests (361 tests, 2236 assertions, no network)
 clj -M:test
 
 # Run live integration tests (37 tests, 188 assertions; manual only, requires network)
