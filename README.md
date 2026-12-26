@@ -576,14 +576,15 @@ How close is edgarjure to a commercial database? The method, item mappings, and 
 
 **Standardized view.** A 19-firm study (13 industrials/tech, 3 banks, 3 insurers) found annual core line items for FY2010–2015 match at **89.4%** overall (Total Assets 97.7%, Net Income 96.2%, Stockholders Equity 94.7%, Operating Cash Flow 93.2%), and quarterly derived values match Compustat's single-quarter items at **98.6%** (quarterly Total Assets 100%). Across ~45 line items on all three statements, the strongest secondary items are Total Liabilities & Equity (98.5%), Investing/Financing Cash Flow (96.2%), Goodwill (95.2%), derived Total Equity (94.7%) and Working Capital (90%). Expense-classification items (COGS, SG&A, R&D, Operating Income) match only ~15–18% as reported, because Compustat reclassifies them (e.g. D&A stripped out) — the gap the `:compustat` view addresses.
 
-**`:compustat` view.** Measured 2026-10-20 on the current rules against a current-vintage Compustat extract: 13 industrials (AAPL MSFT IBM INTC KO PEP PG WMT CAT CVX HON UPS CSCO), FY2009–2025, 221 firm-years, FSDS enabled. The 2026-10 rule additions were developed on this sample, so these are in-sample rates.
+**`:compustat` view.** Measured 2026-12-26 on the current rules against a current-vintage Compustat extract: 13 industrials (AAPL MSFT IBM INTC KO PEP PG WMT CAT CVX HON UPS CSCO), FY2009–2025, 221 firm-years, FSDS enabled. The 2026-10 rule additions were developed on this sample, so these are in-sample rates.
 
-- Income: Revenue **96%**, XRD **90%**, DP **80%**, XSGA **66%**, COGS **63%**, XOPR **63%**, Gross Profit 51%, OIADP 35%, OIBDP 30%. Reported separately (not among the 13): AMZN COGS 15/17, XSGA 17/17, XRD 17/17 (fulfillment and technology lines come from FSDS extension tags); GE's conglomerate format matches poorly.
+- Income: Revenue **99%**, XRD **90%**, DP **80%**, XSGA **66%**, COGS **63%**, XOPR **63%**, Gross Profit 53%, OIADP 35%, OIBDP 30%. Reported separately (not among the 13): AMZN COGS 15/17, XSGA 17/17, XRD 17/17 (fulfillment and technology lines come from FSDS extension tags); GE's conglomerate format matches poorly.
 - Out of sample (2026-10-20): 60 randomly drawn US firms outside the sample above (non-financial, non-utility, assets ≥ $1B), FY2010–2015, point-in-time against a 2016-vintage Compustat extract (`:as-of "2016-08-30"`), 0.5.1 → 0.5.2 rules: Revenue **90%** (newly emitted), DP 65 → **73%**, XSGA 33 → **43%**, XOPR 30 → 36%, COGS 38 → 41%, Gross Profit 33 → 36%, OIBDP 25 → 27%, OIADP 25 → 26%, XRD 74 → 79%; balance sheet SEQ/CEQ/TEQ **97%**, RE **97%**, DLTT **87%**, CHE 79%, DLC 78%, RECT 73%. Excluding revenue, 205 firm-year items moved to a match and 22 away from one.
+- Out of sample (2026-12-26), for the rule that a restatement under another tag does not replace the first-reported value: 70 newly drawn US firms of the same kind, FY2009–2025, 906 firm-years, current vintage, without FSDS: Revenue 88 → **90%**, Pre-Tax Income 90 → 90%, Operating Cash Flow 95 → **96%**; 32 firm-year items moved to a match and 6 away from one.
 - Balance sheet: SEQ/CEQ/TEQ **98%**, RE **98%** (the raw retained-earnings tag: 12% — Compustat RE includes accumulated OCI), MIBN **96%**, MIBT 94%, DLTT **87%**, MIB **83%**, RECT 71%, CHE 69%, DLC 57%, PSTK 34%. Equity items hold up for banks and insurers too (RE, SEQ and TEQ 100%); classified-balance-sheet items (debt/receivables/cash buckets) do not apply to financial-format filers and REITs.
 - Excise taxes (MO, out of sample): Gross Profit 53%, Revenue (Compustat) 59%.
 
-Part of the gain comes from first-reported values: Compustat keeps what the fiscal year's own 10-K reported, while later 10-Ks restate comparatives. The remainder is mostly footnote-level allocation that the companyfacts API doesn't carry (partial D&A splits between COGS and SG&A, R&D embedded in COGS, special items only visible in text). Per-share items need split-vintage alignment (AJEX).
+Part of the gain comes from first-reported values: Compustat keeps what the fiscal year's own 10-K reported, while later 10-Ks restate comparatives, sometimes under another tag (revenue under ASC 606). The remainder is mostly footnote-level allocation that the companyfacts API doesn't carry (partial D&A splits between COGS and SG&A, R&D embedded in COGS, special items only visible in text). Per-share items need split-vintage alignment (AJEX).
 
 > **Disclaimer.** Compustat is a registered trademark of S&P Global Inc.
 > edgarjure is an independent open-source project with no affiliation to,
@@ -655,7 +656,7 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (353 tests, 2162 assertions, no network)
+# Run offline unit tests (354 tests, 2170 assertions, no network)
 clj -M:test
 
 # Run live integration tests (37 tests, 188 assertions; manual only, requires network)

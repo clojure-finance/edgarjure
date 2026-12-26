@@ -392,6 +392,44 @@
                                    group))))]
     (ds/->dataset (vec (concat firsts other)))))
 
+(def ^:private same-quantity-line-items
+  "Line items whose candidate concepts are different tags for one quantity, so
+   that a later 10-K's value under another tag is a restatement (or the same
+   value). In other chains the candidates differ in scope - NetIncomeLoss and
+   ProfitLoss, debt with and without leases - and chain priority has to choose
+   between them, whichever 10-K they come from."
+  #{"Revenue" "Pre-Tax Income" "Operating Cash Flow"})
+
+(defn- first-reported-line-items
+  "Extend first-reported-10k-facts from the concept to the line item: for the
+   same-quantity-line-items among chains, keep only the 10-K facts of the
+   earliest filing that reports the [line-item unit start end] under any of the
+   chain's concepts. Rows of other concepts and forms pass through untouched.
+
+   Without this a restatement slips in when the filer changes tags along with
+   it, as many did for revenue under ASC 606: MSFT reported 89,950 million for
+   FY2017 as SalesRevenueNet, and the next 10-K 96,571 million as
+   RevenueFromContractWithCustomerExcludingAssessedTax, which is the preferred
+   concept and has no earlier value of its own."
+  [facts-ds chains]
+  (let [concept->label (into {} (for [[label & concepts] chains
+                                      :when (same-quantity-line-items label)
+                                      concept concepts]
+                                  [concept label]))
+        rows (ds/rows facts-ds {:nil-missing? true})
+        period-key (fn [{:keys [form concept unit start end]}]
+                     (when-let [label (and (= "10-K" form) (concept->label concept))]
+                       [label unit start end]))
+        earliest (reduce (fn [m row]
+                           (if-let [k (period-key row)]
+                             (update m k #(let [filed (str (:filed row))]
+                                            (if (and % (neg? (compare % filed))) % filed)))
+                             m))
+                         {} rows)]
+    (ds/->dataset (filterv #(let [k (period-key %)]
+                              (or (nil? k) (= (earliest k) (str (:filed %)))))
+                           rows))))
+
 (defn- dedup-by-priority
   "Within each [line-item unit start end] group, keep only the row whose
    concept has the lowest priority index in its fallback chain.
@@ -1069,8 +1107,13 @@
         reclass? (or (not= statement-key :income)
                      (nil? resolved-industry)
                      (= :standard resolved-industry))
+        first-reported? (and (= view :compustat) (= form "10-K"))
         facts (cond-> (or facts (xbrl/get-facts-dataset cik :sort nil))
-                (and (= view :compustat) (= form "10-K")) first-reported-10k-facts)
+                first-reported? first-reported-10k-facts)
+        ;; only the statement's own chains: the rules' operands (aux-fn) are
+        ;; looked up by concept and need every tag
+        chain-facts (cond-> facts
+                      first-reported? (first-reported-line-items chains))
         identities (when (#{:standardized :compustat} view)
                      (statement-identities statement-key))
         ruleset (when (and (= view :compustat) reclass?)
@@ -1078,7 +1121,7 @@
         result (case view
                  :as-reported (as-reported-statement facts chains form duration-type as-of)
                  (:normalized :standardized :compustat)
-                 (normalized-statement facts chains form duration-type as-of
+                 (normalized-statement chain-facts chains form duration-type as-of
                                        identities
                                        (when ruleset
                                          {:ruleset ruleset

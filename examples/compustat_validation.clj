@@ -129,6 +129,18 @@
        (subsidiaries inside a parent's combined 10-K have no companyfacts
        of their own) were excluded; the 2016 file's tickers are stale, so
        validate by CIK.
+     Re-measured 2026-12-26 on the 13 industrials (new extract, FSDS
+       enabled), after first-reported values were kept across a change of
+       tag: Revenue 95.9 -> 98.6%, Gross Profit 51.1 -> 52.9%, Operating
+       Cash Flow 98.6 -> 99.1%; every other rate as on 2026-10-20. Out of
+       sample, 70 newly drawn US firms (non-financial, non-utility, assets
+       >= $1B), FY2009-2025, 906 firm-years, current vintage, without
+       FSDS: Revenue 88.2 -> 90.2%, Pre-Tax Income 89.7 -> 90.0%, Operating
+       Cash Flow 95.1 -> 95.6%; 32 firm-year items moved to a match and 6
+       away from one. Two variants were rejected: the earliest filing for
+       every line item (49 to a match, 24 away; tags of different scope
+       take each other's place), and the values of 10-K/As filed before the
+       next 10-K (53 to and 53 away on 140 firms).
 
    Known matching pitfalls this study codified into the harness:
      - Compustat DATADATE is calendar month-end; XBRL :end is the exact

@@ -949,6 +949,48 @@
                             (filter #(= "Net Income" (:line-item %)))
                             (mapv :val)))))))))
 
+(deftest compustat-view-first-reported-across-tags-test
+  ;; a restatement under another tag of the chain (MSFT FY2017, ASC 606) must
+  ;; not displace the first-reported value of the line item
+  (let [asc606 "RevenueFromContractWithCustomerExcludingAssessedTax"
+        fy17 ["2016-07-01" "2017-06-30"]
+        fy18 ["2017-07-01" "2018-06-30"]
+        row (fn [concept [start end] v filed & opts] (apply fact concept start end v filed opts))
+        facts [(row "SalesRevenueNet" fy17 89950.0 "2017-08-02")
+               (row asc606 fy17 96571.0 "2018-08-03")
+               (row asc606 fy18 110360.0 "2018-08-03")
+               ;; different quantities: chain priority decides, not the filing
+               (row "ProfitLoss" fy17 21300.0 "2017-08-02")
+               (row "NetIncomeLoss" fy17 21204.0 "2018-08-03")]
+        value (fn [facts line-item end & opts]
+                (with-redefs [company/company-cik (fn [t] t)
+                              xbrl/get-facts-dataset (fn [_ & _] (ds/->dataset facts))]
+                  (->> (ds/rows (apply fin/income-statement "X" :industry :standard opts)
+                                {:nil-missing? true})
+                       (filter #(and (= line-item (:line-item %)) (= end (str (:end %)))))
+                       (mapv :val))))]
+    (testing "the fiscal year's own 10-K wins over a preferred tag of the next one"
+      (is (= [89950.0] (value facts "Revenue" "2017-06-30" :view :compustat)))
+      (is (= [89950.0] (value facts "Revenue (Compustat)" "2017-06-30" :view :compustat))))
+    (testing "a year reported only under the new tag keeps it"
+      (is (= [110360.0] (value facts "Revenue" "2018-06-30" :view :compustat))))
+    (testing "the other views keep the restatement"
+      (is (= [96571.0] (value facts "Revenue" "2017-06-30" :view :standardized))))
+    (testing "tags of different scope are still chosen by chain priority"
+      (is (= [21204.0] (value facts "Net Income" "2017-06-30" :view :compustat))))
+    (testing "within the first 10-K chain priority decides"
+      (is (= [90000.0] (value (conj facts (row "Revenues" fy17 90000.0 "2017-08-02"))
+                              "Revenue" "2017-06-30" :view :compustat))))
+    (testing ":as-of before the next 10-K gives the same value"
+      (is (= [89950.0] (value facts "Revenue" "2017-06-30"
+                              :view :compustat :as-of "2017-12-31"))))
+    (testing "10-Q statements keep the latest value"
+      (let [q ["2017-07-01" "2017-09-30"]]
+        (is (= [24538.0]
+               (value [(row "SalesRevenueNet" q 24000.0 "2017-10-26" :form "10-Q")
+                       (row asc606 q 24538.0 "2018-10-24" :form "10-Q")]
+                      "Revenue" "2017-09-30" :form "10-Q" :view :compustat)))))))
+
 ;;; ---------------------------------------------------------------------------
 ;;; Derived line items (imputation) — :view :standardized
 ;;; ---------------------------------------------------------------------------
