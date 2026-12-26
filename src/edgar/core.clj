@@ -29,13 +29,18 @@
 
 ;;; ---------------------------------------------------------------------------
 ;;; Rate limiter — SEC allows max 10 requests/second
+;;;
+;;; One token at a time, 9 per second: a bucket that holds more tokens lets a
+;;; burst through on top of the refill (a capacity of 10 gave 19 requests in
+;;; the first second), and at exactly 10 per second a late wake-up can put an
+;;; eleventh request into the same second.
 ;;; ---------------------------------------------------------------------------
 
 (def ^:private rate-limiter
   (delay
     (let [bandwidth (-> (Bandwidth/builder)
-                        (.capacity 10)
-                        (.refillGreedy 10 (java.time.Duration/ofSeconds 1))
+                        (.capacity 1)
+                        (.refillGreedy 9 (java.time.Duration/ofSeconds 1))
                         .build)]
       (-> (Bucket/builder)
           (.addLimit bandwidth)
@@ -51,6 +56,18 @@
 (def ^:private http-client
   (delay (hato/build-http-client {:connect-timeout 10000
                                   :redirect-policy :always})))
+
+(def ^:dynamic *read-timeout-ms*
+  "Longest wait in milliseconds for the SEC to begin its answer (default 30 s).
+   A request that exceeds it is retried like any other transport error."
+  30000)
+
+(def ^:dynamic *transfer-timeout-ms*
+  "Longest time in milliseconds that one request may take in all, the body
+   included (default 10 min). A request that exceeds it is not retried. Raise
+   it when large files (the quarterly data sets of edgar.fsds are 50-130 MB)
+   come in over a slow connection."
+  600000)
 
 ;;; ---------------------------------------------------------------------------
 ;;; In-memory TTL cache
@@ -79,6 +96,30 @@
   "TTL in milliseconds for heavy responses (company-facts, frames)."
   (* 60 60 1000))
 
+(def ^:private cache-max-chars
+  "Upper bound on the summed length of the responses in each in-memory cache,
+   a sixteenth of the maximum heap. Parsed company facts take about 3.3 times
+   the length of their JSON, so the JSON cache stays near a fifth of the heap;
+   the number of entries alone does not bound it (256 large companies are
+   over 4 GB)."
+  (quot (.maxMemory (Runtime/getRuntime)) 16))
+
+(defn- trim-cache
+  "Drop entries of cache map m, lowest (order-key entry) first, until at most
+   max-entries are left and their :size is at most cache-max-chars in all. The
+   entry just put, newest-url, always stays."
+  [m newest-url order-key max-entries]
+  (let [size-of #(long (:size % 0))]
+    (loop [m m
+           size (transduce (map size-of) + 0 (vals m))
+           candidates nil]
+      (if (and (<= (count m) (long max-entries)) (<= (long size) (long cache-max-chars)))
+        m
+        (let [[[url entry] & more] (or candidates (sort-by (comp order-key val) (dissoc m newest-url)))]
+          (if url
+            (recur (dissoc m url) (- (long size) (long (size-of entry))) more)
+            m))))))
+
 (defn- cache-ttl-for [url]
   (if (re-find #"/api/xbrl/" url)
     cache-ttl-facts
@@ -100,30 +141,29 @@
                                     m))))))
 
 (def ^:private cache-max-entries
-  "Upper bound on JSON cache entries. Parsed facts responses can be tens of
-   MB each, so the cache is bounded by count in addition to the periodic
-   expired-entry sweep; the entries closest to expiry are dropped first."
+  "Upper bound on JSON cache entries, next to the bound on their size
+   (cache-max-chars); the entries closest to expiry are dropped first."
   256)
 
-(defn- cache-put! [url value]
+(defn- cache-put!
+  "size is the length of the response that value was parsed from."
+  [url value size]
   (when (zero? (swap! put-count #(mod (inc %) eviction-interval)))
     (cache-evict!))
   (let [ttl (cache-ttl-for url)
         expires-at (.plusMillis (java.time.Instant/now) ttl)]
     (swap! cache
            (fn [m]
-             (let [m (assoc m url {:value value :expires-at expires-at})
-                   overflow (- (count m) cache-max-entries)]
-               (if (pos? overflow)
-                 (into {} (drop overflow) (sort-by #(:expires-at (val %)) m))
-                 m))))))
+             (-> (assoc m url {:value value :expires-at expires-at :size size})
+                 (trim-cache url :expires-at cache-max-entries))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Bounded raw-response cache
 ;;;
 ;;; Raw (string) responses — filing HTML, filing indexes, .idx files — can be
-;;; several MB each, so unlike the JSON cache this one is bounded by entry
-;;; count: when full, the oldest-inserted entries are evicted first.
+;;; several MB each, so this cache holds fewer entries than the JSON cache,
+;;; under the same bound on their size: when full, the oldest-inserted entries
+;;; are evicted first.
 ;;; This makes repeated REPL calls like (e/text f) → (e/items f) → (e/tables f)
 ;;; hit the network once instead of re-downloading the document every time.
 ;;; ---------------------------------------------------------------------------
@@ -142,22 +182,18 @@
     (when (and value (.isAfter ^java.time.Instant expires-at (java.time.Instant/now)))
       value)))
 
-(defn- raw-cache-put! [url value]
+(defn- raw-cache-put! [url ^String value]
   (let [now (java.time.Instant/now)]
     (swap! raw-cache
            (fn [m]
              (let [live (into {} (remove (fn [[_ v]]
                                            (.isAfter now ^java.time.Instant (:expires-at v)))
-                                         m))
-                   trimmed (if (>= (count live) raw-cache-max-entries)
-                             (->> live
-                                  (sort-by (fn [[_ v]] (:inserted-at v)))
-                                  (drop (inc (- (count live) raw-cache-max-entries)))
-                                  (into {}))
-                             live)]
-               (assoc trimmed url {:value value
-                                   :expires-at (.plusMillis now raw-cache-ttl)
-                                   :inserted-at now}))))))
+                                         m))]
+               (-> (assoc live url {:value value
+                                    :expires-at (.plusMillis now raw-cache-ttl)
+                                    :inserted-at now
+                                    :size (count value)})
+                   (trim-cache url :inserted-at raw-cache-max-entries)))))))
 
 (defonce ^:private extra-cache-clearers (atom {}))
 
@@ -318,18 +354,35 @@
 (defn- retryable? [status]
   (or (= status 429) (>= status 500)))
 
+(defn- get-within-deadline
+  "hato GET on a thread of its own, so that a body that stops arriving cannot
+   block the caller: the timeout of the JDK client ends with the headers.
+   Returns the response, or ::transfer-timeout after *transfer-timeout-ms*."
+  [url opts]
+  (let [result (promise)
+        opts (assoc opts :throw-exceptions? false :timeout *read-timeout-ms*)
+        thread (Thread/startVirtualThread
+                (bound-fn []
+                  (deliver result (try (hato/get url opts) (catch Throwable t t)))))]
+    (try
+      (let [r (deref result *transfer-timeout-ms* ::transfer-timeout)]
+        (if (instance? Throwable r) (throw r) r))
+      ;; ends an abandoned transfer; no effect on one that is done
+      (finally (.interrupt thread)))))
+
 (defn- http-get-with-retry
   "Execute a hato GET with exponential backoff retry on 429/5xx and transport errors.
    Uses :throw-exceptions? false so all HTTP status codes are returned as response maps
    rather than thrown — enabling status-based retry logic to work correctly.
-   Transport-level exceptions (timeouts, connection resets) are also retried.
+   Transport-level exceptions (no answer within *read-timeout-ms*, connection
+   resets) are also retried; a transfer over *transfer-timeout-ms* is not.
    Returns the response map on success.
    Throws ex-info ::http-error on exhausted retries or non-retryable 4xx."
   [url opts]
   (loop [attempt 0]
     (throttle!)
     (let [resp (try
-                 (hato/get url (assoc opts :throw-exceptions? false))
+                 (get-within-deadline url opts)
                  (catch Exception e
                    (if (< attempt max-retries)
                      (do (Thread/sleep (long (* retry-base-ms (long (Math/pow 2 attempt)))))
@@ -337,8 +390,11 @@
                      (throw (ex-info (str "Transport error fetching " url)
                                      {:type ::http-error :url url}
                                      e)))))]
-      (if (= resp ::transport-error)
-        (recur (inc attempt))
+      (case resp
+        ::transport-error (recur (inc attempt))
+        ::transfer-timeout (throw (ex-info (str "Transfer not finished within " *transfer-timeout-ms*
+                                                " ms (edgar.core/*transfer-timeout-ms*): " url)
+                                           {:type ::http-error :url url}))
         (let [status (:status resp)]
           (cond
             (< status 400) resp
@@ -355,6 +411,8 @@
    JSON responses are cached in memory (5 min for metadata, 1 hr for XBRL facts).
    Raw responses are cached in a bounded cache (64 entries, 1 hr TTL) so that
    repeated content access on the same filing does not re-download it.
+   Both caches also stay within a share of the heap, so a run over many
+   companies fetches the earlier ones again (use the disk cache there).
    When the opt-in disk cache is enabled (enable-disk-cache!), responses are
    also persisted across sessions and consulted between the memory caches
    and the network.
@@ -386,11 +444,11 @@
       (or (when mem? (cache-get url))
           (when-let [body (when disk? (disk-cache-get url false))]
             (let [result (json/read-value body json/keyword-keys-object-mapper)]
-              (when mem? (cache-put! url result))
+              (when mem? (cache-put! url result (count body)))
               result))
           (let [body (fetch)
                 result (json/read-value body json/keyword-keys-object-mapper)]
-            (when mem? (cache-put! url result))
+            (when mem? (cache-put! url result (count body)))
             (when disk? (disk-cache-put! url false body))
             result)))))
 

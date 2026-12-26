@@ -455,3 +455,66 @@
           (core/edgar-get (str "https://example.com/json" i)))
         (is (= n (count @@#'edgar.core/cache))))))
   (core/clear-cache!))
+
+(deftest cache-size-in-chars-test
+  (core/clear-cache!)
+  (with-redefs [hato.client/get (fn [_ _] {:status 200 :body "\"0123456789\""})
+                edgar.core/throttle! (fn [] nil)
+                edgar.core/cache-max-chars 30]
+    (core/set-identity! "Test test@example.com")
+    (doseq [[raw? cache] [[false #'edgar.core/cache] [true #'edgar.core/raw-cache]]]
+      (testing (str "only the newest responses that fit are kept, raw? " raw?)
+        (doseq [i (range 5)]
+          (core/edgar-get (str "https://example.com/" i) :raw? raw?)
+          (Thread/sleep 2))
+        (is (= #{"https://example.com/3" "https://example.com/4"} (set (keys @@cache)))))
+      (testing "a response over the bound is kept by itself"
+        (with-redefs [edgar.core/cache-max-chars 5]
+          (core/edgar-get "https://example.com/large" :raw? raw?)
+          (is (= ["https://example.com/large"] (keys @@cache)))))))
+  (core/clear-cache!))
+
+(deftest rate-limit-test
+  (testing "no second has more than 10 requests, the first one included"
+    (let [throttle! @#'edgar.core/throttle!
+          times (vec (repeatedly 15 #(do (throttle!) (System/nanoTime))))]
+      (is (every? #(< 1e9 (- (long (times (+ 10 (long %)))) (long (times %)))) (range 5))))))
+
+(defn- with-server
+  "Call (f url) with a local server that handles its connections with
+   (handler socket) and leaves them open."
+  [handler f]
+  (with-open [server (java.net.ServerSocket. 0)]
+    (.start (doto (Thread. #(try (while true (handler (.accept server)))
+                                 (catch java.io.IOException _)))
+              (.setDaemon true)))
+    (f (str "http://localhost:" (.getLocalPort server) "/"))))
+
+(deftest timeouts-test
+  (core/set-identity! "Test test@example.com")
+  (let [connections (atom 0)
+        fetch (fn [url]
+                (deref (future (try (core/edgar-get url :cache :none)
+                                    (catch clojure.lang.ExceptionInfo e e)))
+                       10000 :hangs))]
+    (with-redefs [edgar.core/throttle! (fn [] nil)
+                  edgar.core/retry-base-ms 0]
+      (testing "a server that never answers: retried, then an error"
+        (with-server (fn [_] (swap! connections inc))
+          (fn [url]
+            (binding [core/*read-timeout-ms* 100]
+              (let [ex (fetch url)]
+                (is (= ::core/http-error (:type (ex-data ex))))
+                (is (instance? java.net.http.HttpTimeoutException (ex-cause ex)))
+                (is (= 4 @connections)))))))
+      (testing "a body that stops arriving: an error without a retry"
+        (reset! connections 0)
+        (with-server (fn [^java.net.Socket socket]
+                       (swap! connections inc)
+                       (doto (.getOutputStream socket)
+                         (.write (.getBytes "HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nabc"))
+                         .flush))
+          (fn [url]
+            (binding [core/*transfer-timeout-ms* 300]
+              (is (re-find #"Transfer not finished within 300 ms" (str (ex-message (fetch url)))))
+              (is (= 1 @connections)))))))))
