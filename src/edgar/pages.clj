@@ -1,10 +1,11 @@
 (ns edgar.pages
-  "Internal: the printed pages of an HTML filing, and the page references of a
-   cross-reference index (\"Item 7. Management's Discussion and Analysis
-   18-49\"), used by edgar.extract. Not part of the public API.
+  "Internal: the printed pages of a filing or an exhibit, and the page
+   references of a cross-reference index (\"Item 7. Management's Discussion and
+   Analysis 18-49\"), used by edgar.extract and edgar.references. Not part of
+   the public API.
 
-   Positions are those of the text pieces of a document (edgar.text/pieces). A
-   page is [prefix number], [\"\" 21] or [\"A-\" 2]."
+   Positions are those of the text pieces of a document (edgar.text/pieces); in
+   plain text, those of characters (edgar.references/text-lines). A page is [prefix number], [\"\" 21] or [\"A-\" 2]."
   (:require [clojure.string :as str]))
 
 ;;; ---------------------------------------------------------------------------

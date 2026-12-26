@@ -612,7 +612,7 @@ Part of the gain comes from first-reported values: Compustat keeps what the fisc
 | `edgar.forms.form13f` | 13F-HR parser (institutional holdings, XML era 2013 Q2+) |
 | `edgar.forms.schedule13` | Schedule 13D/13G parser (>5% beneficial ownership, XML era Dec 2024+) |
 | `edgar.forms.xml` | Shared XML helpers for the form parsers (namespace-prefix-tolerant tag matching; external entities disabled) |
-| `edgar.pages` | Internal: printed page numbers and page references of HTML filings, for `e/items` — not a public API |
+| `edgar.pages` | Internal: printed page numbers and page references of filings, for `e/items` — not a public API |
 | `edgar.references` | Internal: items that refer to other documents, and the MD&A in an annual report, for `e/items` — not a public API |
 | `edgar.text` | Internal: readable text of parsed HTML, for `e/text` and `e/items` — not a public API |
 | `edgar.util` | Internal helpers (date parsing, period windows, restatement dedup) — not a public API |
