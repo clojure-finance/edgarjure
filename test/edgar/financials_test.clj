@@ -1450,3 +1450,35 @@
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"HTTP 503" (fin/income-statement "X")))
       (is (some? (fin/income-statement "X" :industry :standard)))
       (is (some? (fin/balance-sheet "X"))))))
+
+(def ^:private amended-facts
+  ;; AAPL FY2009: 10-K in October 2009, restated by a 10-K/A in January 2010,
+  ;; repeated by the next 10-K
+  [(fact "SalesRevenueNet" "2008-09-28" "2009-09-26" 36537.0 "2009-10-27")
+   (fact "SalesRevenueNet" "2008-09-28" "2009-09-26" 42905.0 "2010-01-25" :form "10-K/A")
+   (fact "SalesRevenueNet" "2008-09-28" "2009-09-26" 42905.0 "2010-10-27")
+   (fact "NetIncomeLoss" "2009-09-27" "2009-12-26" 3000.0 "2010-01-20" :form "10-Q")
+   (fact "NetIncomeLoss" "2009-09-27" "2009-12-26" 3378.0 "2010-01-28" :form "10-Q/A")])
+
+(deftest amendments-in-statements-test
+  (with-redefs [company/company-cik (fn [t] t)
+                xbrl/get-facts-dataset (fn [_ & _] (ds/->dataset amended-facts))]
+    (let [vals-of (fn [& opts]
+                    (mapv (juxt :val :form)
+                          (ds/rows (apply fin/income-statement "X" :industry :standard opts)
+                                   {:nil-missing? true})))]
+      (testing "a restatement counts from the day of the 10-K/A"
+        (is (= [[36537.0 "10-K"]] (vals-of :as-of "2010-01-24")))
+        (is (= [[42905.0 "10-K/A"]] (vals-of :as-of "2010-01-25")))
+        (is (= [[42905.0 "10-K"]] (vals-of :as-of "2010-12-31"))))
+      (testing "10-Q statements read 10-Q/As"
+        (is (= [[3000.0 "10-Q"]] (vals-of :form "10-Q" :as-of "2010-01-27")))
+        (is (= [[3378.0 "10-Q/A"]] (vals-of :form "10-Q"))))
+      (testing ":as-reported has the rows of both"
+        (is (= 3 (count (vals-of :view :as-reported)))))
+      (testing "an amendment asked for by name gives only amendments"
+        (is (= [[42905.0 "10-K/A"]] (vals-of :form "10-K/A"))))
+      (testing ":compustat keeps the first 10-K"
+        (is (= #{[36537.0 "10-K"]}
+               (set (vals-of :view :compustat :as-of "2010-02-01"))
+               (set (vals-of :view :compustat))))))))

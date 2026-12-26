@@ -62,6 +62,13 @@
   [as-of row]
   (not (pos? (compare (str (:filed row)) (str as-of)))))
 
+(defn form-or-amendment?
+  "True when a fact's form is the requested one or its amendment: \"10-K\" takes
+   \"10-K/A\" too, since a restatement often comes in an amendment, months
+   before the next 10-K repeats it. \"10-K/A\" takes only itself."
+  [form fact-form]
+  (or (= form fact-form) (= (str form "/A") fact-form)))
+
 (defn preferred-observation?
   "True when observation a should replace b as the value of a wide cell:
    the longer window wins; for the same window length the later :filed

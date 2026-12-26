@@ -369,7 +369,7 @@ For 10-Q queries on income statement and cash flow (flow variables), the long-fo
 
 > **Essential for backtesting and investment strategy research.**
 
-By default, financial statements return the latest restated values — suitable for current analysis but biased for historical backtests. The `:as-of` option restricts to filings submitted on or before a given date, giving you exactly what a market participant knew at that point. It applies to every view, `:as-reported` included.
+By default, financial statements return the latest restated values — suitable for current analysis but biased for historical backtests. The `:as-of` option restricts to filings submitted on or before a given date, giving you exactly what a market participant knew at that point. It applies to every view, `:as-reported` included. Restatements count from the day they are filed, also in an amendment: `:form "10-K"` reads 10-K/As too, and `"10-Q"` 10-Q/As (except annual statements under `:view :compustat`, which keep the first-reported values).
 
 ```clojure
 ;; Current (default): latest restated figures
@@ -655,10 +655,10 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (351 tests, 2150 assertions, no network)
+# Run offline unit tests (353 tests, 2162 assertions, no network)
 clj -M:test
 
-# Run live integration tests (36 tests, 186 assertions; manual only, requires network)
+# Run live integration tests (37 tests, 188 assertions; manual only, requires network)
 clj -M:test-integration
 ```
 

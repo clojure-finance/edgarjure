@@ -56,7 +56,9 @@
 
    Point-in-time / look-ahead-safe mode:
      Pass :as-of \"YYYY-MM-DD\" to any public function to restrict to filings
-     where :filed <= as-of-date.  Without :as-of the latest restated value is
+     where :filed <= as-of-date. Amendments count: :form \"10-K\" also reads the
+     facts of 10-K/As, and \"10-Q\" those of 10-Q/As (not the 10-K statements
+     under :view :compustat). Without :as-of the latest restated value is
      returned (always-latest behaviour) - except for 10-K statements under
      :view :compustat, which return the first-reported value (with :as-of,
      the first-reported value filed on or before the date).
@@ -262,7 +264,7 @@
                     (reduce (fn [acc i]
                               (let [c (nth concepts i)]
                                 (if (and (= "us-gaap" (nth taxonomies i))
-                                         (= form (nth forms i))
+                                         (util/form-or-amendment? form (nth forms i))
                                          (not (known c)))
                                   (conj! acc c)
                                   acc)))
@@ -367,7 +369,8 @@
 
 (defn- first-reported-10k-facts
   "Keep only the first-filed 10-K observation per [concept unit start end]
-   tuple; rows of every other form pass through untouched.
+   tuple and drop those of 10-K/As; rows of every other form pass through
+   untouched.
 
    :view :compustat uses this instead of the always-latest dedup for 10-K
    statements: empirically, Compustat's annual values are the ones the
@@ -375,9 +378,11 @@
    10-Ks (re-presentations for discontinued operations, accounting changes,
    segment reclassifications). On the 21-firm validation sample keeping the
    first-reported value lifts every income item by 2-6 points within 1% and
-   the equity items to 100% for the financials."
+   the equity items to 100% for the financials. The amendments are left out
+   because those rates were measured without them (in one case, AAPL FY2009,
+   Compustat has the values of the 10-K/A)."
   [facts-ds]
-  (let [rows (ds/rows facts-ds {:nil-missing? true})
+  (let [rows (remove #(= "10-K/A" (:form %)) (ds/rows facts-ds {:nil-missing? true}))
         {tenk true other false} (group-by #(= "10-K" (:form %)) rows)
         firsts (->> tenk
                     (group-by (juxt :concept :unit :start :end))
@@ -685,7 +690,7 @@
    (let [all-concepts (set (mapcat rest chains))
          rows (-> facts-ds
                   (ds/filter-column :concept #(contains? all-concepts %))
-                  (ds/filter-column :form #(= % form))
+                  (ds/filter-column :form #(util/form-or-amendment? form %))
                   (ds/rows {:nil-missing? true})
                   (filter-by-duration-type duration-type))
          rows (if as-of
@@ -701,7 +706,7 @@
   [facts-ds winning-concepts concept->label concept->priority form duration-type as-of]
   (let [filtered (-> facts-ds
                      (ds/filter-column :concept #(contains? winning-concepts %))
-                     (ds/filter-column :form #(= % form))
+                     (ds/filter-column :form #(util/form-or-amendment? form %))
                      (ds/rows {:nil-missing? true}))
         duration-filtered (filter-by-duration-type filtered duration-type)
         deduped (dedup-point-in-time duration-filtered as-of)

@@ -226,3 +226,19 @@
     (let [rows [{:concept "Revenues" :unit "USD" :form "10-Q" :start "2024-01-01"
                  :end "2024-03-31" :val 5.0 :filed "2024-05-01"}]]
       (is (= 5.0 (cell (dataset/pivot-wide (ds/->dataset rows)) "2024-03-31" "Revenues"))))))
+
+(deftest multi-company-facts-amendments-test
+  (testing "a panel as of a day after a 10-K/A has the restated value"
+    (with-redefs [company/company-cik (fn [t] t)
+                  xbrl/get-facts-dataset
+                  (fn [& _]
+                    (ds/->dataset
+                     (for [[v filed form] [[1.0 "2009-10-27" "10-K"] [2.0 "2010-01-25" "10-K/A"]
+                                           [3.0 "2010-01-26" "10-Q"]]]
+                       {:concept "Assets" :unit "USD" :start nil :end "2009-09-26"
+                        :val v :form form :filed filed})))]
+      (let [vals-of #(vec (:val (apply dataset/multi-company-facts ["X"] %&)))]
+        (is (= [1.0] (vals-of :as-of "2010-01-24")))
+        (is (= [2.0] (vals-of :as-of "2010-02-01")))
+        (is (= [1.0 2.0] (vals-of)))
+        (is (= [3.0] (vals-of :form "10-Q")))))))

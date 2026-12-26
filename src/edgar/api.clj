@@ -607,7 +607,8 @@
 (defn income
   "Return income statement as a long-format tech.ml.dataset.
    Options:
-     :form     - \"10-K\" (default) or \"10-Q\"
+     :form     - \"10-K\" (default) or \"10-Q\", each with the facts of its
+                 amendments (10-K/A, 10-Q/A)
      :shape    - :long (default) or :wide
      :view     - :normalized (default) | :as-reported | :standardized
                  | :compustat
@@ -808,7 +809,8 @@
    Adds a :ticker column.
    Options:
      :concept - string or collection of strings (default all concepts)
-     :form    - \"10-K\" (default) or \"10-Q\"
+     :form    - \"10-K\" (default) or \"10-Q\"; the facts of its amendments
+                (10-K/A) are included
      :as-of   - \"YYYY-MM-DD\" string; point-in-time filter — excludes filings submitted
                 after this date and deduplicates per [ticker concept unit start end]
                 keeping the most recently filed observation available at that date

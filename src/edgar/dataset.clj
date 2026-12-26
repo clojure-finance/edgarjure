@@ -55,7 +55,7 @@
    If all tickers fail or tickers is empty, returns an empty dataset.
    Options:
      :concept   - string or collection of concept strings to keep (default all)
-     :form      - \"10-K\" | \"10-Q\" (default \"10-K\")
+     :form      - \"10-K\" | \"10-Q\" (default \"10-K\"), each with its amendments
      :as-of     - \"YYYY-MM-DD\" string; exclude filings submitted after this date
                   and keep only the most recently filed observation per [ticker concept unit start end]"
   [tickers & {:keys [concept form as-of] :or {form "10-K"}}]
@@ -64,9 +64,10 @@
                    (try
                      (let [cik (company/company-cik ticker)
                            d (xbrl/get-facts-dataset cik
-                                                     :form form
                                                      :concept concept
-                                                     :sort nil)]
+                                                     :sort nil)
+                           d (cond-> d
+                               form (ds/filter-column :form #(util/form-or-amendment? form %)))]
                        {:rows (ds/add-column d (ds/new-column :ticker (repeat (ds/row-count d) ticker)))})
                      (catch Exception e
                        (when (= ::core/missing-identity (:type (ex-data e))) (throw e))

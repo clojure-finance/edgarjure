@@ -493,3 +493,13 @@
           wide-ds (e/pivot long-ds)]
       (is (ds/dataset? wide-ds))
       (is (pos? (ds/row-count wide-ds))))))
+
+(deftest as-of-after-amendment-test
+  (testing "AAPL FY2009 revenue, restated by the 10-K/A of 2010-01-25"
+    (let [revenue (fn [as-of]
+                    (->> (ds/rows (e/income "AAPL" :as-of as-of) {:nil-missing? true})
+                         (filter #(and (= "Revenue" (:line-item %)) (= 12 (:duration-months %))
+                                       (= "2009-09-26" (str (:end %)))))
+                         (map :val)))]
+      (is (= [36537000000] (map long (revenue "2010-01-24"))))
+      (is (= [42905000000] (map long (revenue "2010-02-01")))))))
