@@ -11,6 +11,7 @@
     edgar.text-test
     edgar.financials-test
     edgar.reclass-test
+    edgar.pages-test
     edgar.extract-test
     edgar.tables-test
     edgar.forms.ownership-test

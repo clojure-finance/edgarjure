@@ -350,6 +350,9 @@
    Returns a map of item-id → {:title \"...\" :text \"...\" :method ...}.
    The :text of an HTML filing is laid out like that of e/text; plain-text
    filings keep their own lines.
+   In a filing without item headings, whose index gives the pages of each
+   item, an item has the text of those pages, :method :cross-reference-index,
+   :pages and :index-entry (see edgar.extract/extract-items).
    Options:
      :only           - set of item ids to extract e.g. #{\"7\" \"1A\"} (default all)
      :remove-tables? - leave the text of tables out (default false)

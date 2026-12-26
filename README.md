@@ -272,6 +272,11 @@ Every map these functions return works directly with `e/html`, `e/text`, `e/item
 (e/items (e/filing "AAPL" :form "8-K"))
 ;=> e.g. {"2.02" {:title "..." :text "..." ...} "9.01" {...}}
 
+;; Some filings, mostly of banks, have no item headings, only an index of the pages
+;; of each item. Their items have the text of those pages, and say so:
+;=> {"7" {:title "Management's Discussion..." :text "..." :method :cross-reference-index
+;         :pages "18-49" :index-entry "18-49"}}
+
 ;; Batch extraction across many filings — saves results to disk as EDN
 (require '[edgar.extract :as extract])
 (extract/batch-extract! (e/filings "AAPL" :form "10-K" :limit 10)
@@ -598,6 +603,7 @@ Part of the gain comes from first-reported values: Compustat keeps what the fisc
 | `edgar.forms.form13f` | 13F-HR parser (institutional holdings, XML era 2013 Q2+) |
 | `edgar.forms.schedule13` | Schedule 13D/13G parser (>5% beneficial ownership, XML era Dec 2024+) |
 | `edgar.forms.xml` | Shared XML helpers for the form parsers (namespace-prefix-tolerant tag matching; external entities disabled) |
+| `edgar.pages` | Internal: printed page numbers and page references of HTML filings, for `e/items` — not a public API |
 | `edgar.text` | Internal: readable text of parsed HTML, for `e/text` and `e/items` — not a public API |
 | `edgar.util` | Internal helpers (date parsing, period windows, restatement dedup) — not a public API |
 
@@ -630,7 +636,7 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (333 tests, 1899 assertions, no network)
+# Run offline unit tests (339 tests, 1992 assertions, no network)
 clj -M:test
 
 # Run live integration tests (36 tests, 186 assertions; manual only, requires network)

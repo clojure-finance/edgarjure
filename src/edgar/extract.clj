@@ -1,5 +1,6 @@
 (ns edgar.extract
   (:require [edgar.filing :as filing]
+            [edgar.pages :as pages]
             [edgar.text :as text]
             [clojure.string :as str]
             [hickory.core :as hickory]
@@ -889,6 +890,94 @@
           (str/trimr before)))
       text)))
 
+;;; Cross-reference indexes
+;;;
+;;; Some filings, mostly of banks and of a few large companies, have no item
+;;; headings: an index says on which pages each item is found, under headings
+;;; of the filing's own. Such an entry is replaced by the text of its pages.
+
+(defn- index-entries
+  "The boundaries whose text is only a reference to pages, as {:item-id
+   :title :entry :ranges :captions}, see edgar.pages/references. The last entry
+   of an index ends with its table."
+  [flat-nodes pieces boundaries items-map]
+  (let [table-end (fn [{:keys [table rank]}]
+                    (when (and table (= 0 rank))
+                      (+ table (subtree-node-count (nth flat-nodes table)))))
+        size (fn [start end]
+               (reduce (fn [n i] (if (< n 5000) (+ n (count (second (nth pieces i)))) (reduced n)))
+                       0 (range start end)))]
+    (keep (fn [[{:keys [item-id body-start] :as boundary} nxt]]
+            (let [end (min (:node-index nxt (count flat-nodes))
+                           (or (table-end boundary) (count flat-nodes)))]
+              (when (and (items-map item-id) (< body-start end) (< (size body-start end) 5000))
+                (let [[title body] (finish-heading pieces pieces boundary end items-map)]
+                  (some-> (pages/references (text/join-pieces body) (nil? nxt))
+                          (assoc :item-id item-id :title title))))))
+          (partition-all 2 1 boundaries))))
+
+(def ^:private mda-ids
+  "The ids of Management's Discussion and Analysis in a 10-K and 10-Q."
+  #{"7" "I-2"})
+
+(defn- signs
+  "Phrases that show that a page belongs to an item: the first two words of
+   its label, or what financial statements begin with."
+  [label]
+  (if (re-find #"^Financial Statements" label)
+    ["Consolidated Statement" "Consolidated Balance Sheet" "Balance Sheets" "Report of Independent" "Financial Statements"]
+    [(re-find #"^\S+(?: \S+)?" label)]))
+
+(defn- index-sections
+  "Item id -> {:title :entry :pages :spans} for the items that a cross-reference
+   index of the filing refers to by page, spans being [start end] positions in
+   pieces. A section begins at its heading when that is on its first page, and
+   ends where the heading of another item is on its last page. {} when the
+   pages are not those of this document: a quarter of the entries, and at
+   least two, must have the name of the item on the first page they give. An
+   item with a single page only counts when the index gives a range for the
+   MD&A; else the numbers are first pages, and the last ones are not known."
+  [flat-nodes pieces boundaries items-map]
+  (let [range? (fn [{:keys [ranges]}] (some #(not= (first %) (second %)) ranges))
+        entries (index-entries flat-nodes pieces boundaries items-map)
+        entries (if (some #(and (mda-ids (:item-id %)) (range? %)) entries)
+                  entries
+                  (filter range? entries))]
+    (if (empty? entries)
+      {}
+      (let [lines (pages/lines pieces)
+            page (pages/page-map flat-nodes lines
+                                 #(+ % (subtree-node-count (nth flat-nodes %))))
+            entries (->> entries
+                         (map #(update % :ranges pages/merge-ranges))
+                         (filter (fn [{:keys [ranges]}] (and (seq ranges) (every? page (apply concat ranges)))))
+                         (mapv (fn [{:keys [item-id title ranges captions] :as entry}]
+                                 (let [label (items-map item-id)
+                                       heading (pages/heading-position lines (page (ffirst ranges))
+                                                                       (into captions [title label]))]
+                                   (assoc entry
+                                          :heading heading
+                                          :sign? (or heading
+                                                     (pages/names? lines (page (ffirst ranges)) (signs label))))))))
+            headings (keep :heading entries)
+            span (fn [{:keys [heading]} i [from to]]
+                   (let [own (when (zero? i) heading)
+                         start (or own (:start (page from)))
+                         {last-start :start last-end :end} (page to)
+                         ;; on a single page, only when the own heading is there
+                         cut (when (or own (not= from to))
+                               (first (sort (filter #(and (< start %) (<= last-start %) (< % last-end)) headings))))]
+                     [start (or cut last-end)]))]
+        (if (< (count (filter :sign? entries)) (max 2 (/ (count entries) 4)))
+          {}
+          (into {}
+                (map (fn [{:keys [item-id title ranges] :as entry}]
+                       [item-id {:title title
+                                 :entry (:entry entry)
+                                 :pages (pages/format-ranges ranges)
+                                 :spans (vec (map-indexed #(span entry %1 %2) ranges))}]))
+                entries))))))
+
 (defn- extract-items-html
   "Main HTML extraction path. Returns a map of item-id ->
    {:title \"...\" :text \"...\" :method :html-heading-boundaries}.
@@ -896,6 +985,9 @@
    a subset of items does not cause a requested item's text to bleed into
    the next requested item (skipping unrequested boundaries in between).
    A PART heading after the last item of a part is left out.
+   Items that only a cross-reference index names have the text of the pages it
+   gives, with :method :cross-reference-index, :pages and the :index-entry
+   itself (see index-sections).
    opts are passed to find-item-boundaries (:parts? for 10-Q); with
    :remove-tables? true, text in tables is left out, and so are items that
    only a table of contents names."
@@ -908,11 +1000,19 @@
          all-boundaries (vec (if remove-tables? (remove (comp zero? :rank) found) found))
          pieces (cond-> all-pieces
                   remove-tables? (blank-tables flat all-boundaries))
-         all-count (count all-boundaries)]
-     (into {}
+         all-count (count all-boundaries)
+         indexed (index-sections flat all-pieces found (or (:items-map opts) {}))]
+     (into (into {}
+                 (for [[item-id {:keys [title entry pages spans]}] indexed
+                       :when (target-ids item-id)]
+                   [item-id {:title title
+                             :text (str/join "\n\n" (map (fn [[start end]] (text/join-pieces (subvec pieces start end))) spans))
+                             :method :cross-reference-index
+                             :pages pages
+                             :index-entry entry}]))
            (keep-indexed
             (fn [i {:keys [item-id] :as boundary}]
-              (when (target-ids item-id)
+              (when (and (target-ids item-id) (not (indexed item-id)))
                 (let [next-idx (when (< (inc i) all-count)
                                  (:node-index (nth all-boundaries (inc i))))
                       end-idx (or next-idx (count flat))
@@ -1092,6 +1192,13 @@
    Form types without an item list of their own use their base form's:
    10-K405, 10-KT and 10-KT405 the 10-K items, 10-KSB40 the 10-KSB items,
    10-QT and 10-QSB the 10-Q items; amendments (/A) their base form's.
+
+   Some filings have no item headings, only an index of the pages of each
+   item. Such an item has the text of those pages, with :method
+   :cross-reference-index, :pages (\"18-29, 34-36\") and :index-entry, the words
+   of the index. Its sections begin and end with a page where no heading of an
+   item is found. When the pages are those of another document, such as the
+   annual report in an exhibit, :text is the entry of the index.
 
    10-Q item ids carry their part: \"I-1\" ... \"I-4\", \"II-1\" ... \"II-6\"
    (\"I-2\" is MD&A, \"II-1A\" Risk Factors). User-supplied ids are
