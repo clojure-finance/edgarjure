@@ -840,3 +840,40 @@
     (is (= [] (tables-of (tr "Signature" "Title" "Date")
                          (tr "/s/ Jane Smith" "Chief Executive Officer" "February 26, 2026")
                          (tr "/s/ John Jones" "Chief Financial Officer" "February 26, 2026"))))))
+
+(deftest table-without-a-header-test
+  (testing "a first row with an amount is data: the columns have no names"
+    (let [[d] (tables-of (tr "Balance, beginning of period" "$1,507" "$5")
+                         (tr "Additions" "120" "—")
+                         (tr "Balance, end of period" "$1,627" "$5"))]
+      (is (= ["col_0" "col_1" "col_2"] (ds/column-names d)))
+      (is (= [["Balance, beginning of period" 1507 5] ["Additions" 120 nil]
+              ["Balance, end of period" 1627 5]]
+             (rows-of d)))))
+  (testing "years down the first column, as in a table of maturities"
+    (let [[d] (tables-of (tr "2026" "$11,337") (tr "2027" "9,991") (tr "Thereafter" "50,000"))]
+      (is (= [["2026" 11337] ["2027" 9991] ["Thereafter" 50000]] (rows-of d)))))
+  (testing "a percentage, a decimal and a dash with a currency sign are amounts too"
+    (doseq [cell ["21.0%" "(3.5)" "10.17" "$—"]]
+      (is (= 2 (ds/row-count (first (tables-of (tr "First" cell) (tr "Second" "7"))))) cell)))
+  (testing "a title above it stays out"
+    (let [[d] (tables-of "<tr><td colspan=\"2\">Maturities of debt</td></tr>"
+                         (tr "2026" "$11,337") (tr "2027" "9,991"))]
+      (is (= [[2026 11337] [2027 9991]] (rows-of d)))))
+  (testing "years, quarters and the marks of notes are what headers have"
+    (doseq [header [["" "2025" "2024"] ["" "1" "2"] ["" "Sales (1)" "(2)"] ["" "Cases 1,2" "1,2"]]]
+      (let [[d] (tables-of (apply tr header) (tr "Sales" "10" "9") (tr "Costs" "7" "6"))]
+        (is (= [["Sales" 10 9] ["Costs" 7 6]] (rows-of d)) header))))
+  (testing "a single row is no table"
+    (is (= [] (tables-of (tr "JPMorgan Chase & Co./2025 Form 10-K" "259"))))))
+
+(deftest check-boxes-in-a-symbol-font-test
+  (testing "the kinds of filer tell the cover page when the boxes are letters"
+    (is (= [] (tables-of (tr "Large accelerated filer" "x" "Accelerated filer" "o")
+                         (tr "Non-accelerated filer" "o" "Smaller reporting company" "o"))))
+    (is (= [] (tables-of (tr "Large accelerated filer" "¨" "Accelerated filer" "¨")
+                         (tr "Emerging growth company" "¨" "" "")))))
+  (testing "a table that only mentions them in a sentence stays"
+    (is (= 1 (count (tables-of (tr "Status" "Since")
+                               (tr "We are a large accelerated filer under the rules" "2019")
+                               (tr "We were a smaller reporting company before" "2012")))))))

@@ -243,6 +243,17 @@
        (mapv #(when-not (missing? %) (parse-number %)) cells)
        (vec cells)))))
 
+(defn- data-cell?
+  "True for a cell that a header row does not have: an amount, a percentage
+   or a decimal (\"$1,507\", \"21.0%\", \"(3.5)\", \"10.17\", \"$—\"). A year, a
+   small whole number (a quarter, a level) and the marks of notes (\"(1)\",
+   \"1,2\") are no such cells."
+  [s]
+  (let [s (str/trim s)]
+    (boolean (or (and (parse-number s)
+                      (not (re-matches #"(?:19|20)\d\d|\(?\d{1,2}(?:,\s?\d{1,2})*\)?" s)))
+                 (and (dash-placeholder? s) (re-find #"[$€£¥%]" s))))))
+
 (defn- dashes-only?
   "True for a column with a dash placeholder and nothing else: no value in
    any row."
@@ -259,18 +270,25 @@
    \"*\"."
   #"[•·●▪◦○■□‣∙§*†‡\-–—]+|\(?(?:\d{1,3}|[A-Za-z]|[ivxIVX]+)[.)]")
 
+(def ^:private filer-kind
+  "A cell beside a check box of the cover page."
+  #"(?i)(?:large |non-)?accelerated filer|smaller reporting company|emerging growth company")
+
 (defn- layout-table?
   "Return true if a table appears to be layout/navigation rather than data.
    Heuristics: no data rows, every data row has fewer than 2 non-blank
    cells, or the rows (the header, if given, included) are the entries of a
    list: a mark and a text. So is a table with check boxes (the cover
-   page) or with the \"/s/\" of a signature. The minimum number of data rows
+   page, also when the boxes are letters of a symbol font and only the kinds
+   of filer beside them tell) or with the \"/s/\" of a signature. The minimum number of data rows
    is governed by :min-rows in extract-tables, not here."
   ([data-rows] (layout-table? nil data-rows))
   ([header-row data-rows]
    (or (empty? data-rows)
        (every? #(< (count (remove str/blank? %)) 2) data-rows)
-       (boolean (some #(re-find #"[☐☑☒]|(?:^|\s)/s/\s" %) (apply concat header-row data-rows)))
+       (boolean (some #(or (re-find #"[☐☑☒]|(?:^|\s)/s/\s" %)
+                           (re-matches filer-kind %))
+                      (apply concat header-row data-rows)))
        (every? (fn [row]
                  (let [[mark & more] (remove str/blank? row)]
                    (and (re-matches list-mark mark) (<= (count more) 1))))
@@ -612,7 +630,9 @@
    layout table or has no data rows.
 
    The header is the first row with at least two non-blank cells; rows
-   above it are dropped. Data cells are assigned to the column of the header
+   above it are dropped. When that row has an amount (see data-cell?), the
+   table has no header: the row is data, and the columns have no names. A
+   single row is no table either way. Data cells are assigned to the column of the header
    cell whose span covers them, fragments (\"$\", \"%\", \")\") are merged
    into their numbers, sub-header rows directly below the header (period
    dates, years, \"Amount\"/\"Rate\" labels) are folded into the column
@@ -631,7 +651,10 @@
     (when header-idx
       (let [width (reduce max 0 (map (comp count :cells) rows))
             pad #(into % (repeat (- width (count %)) ""))
-            [header & data] (map (comp pad :cells) (drop header-idx rows))
+            headerless? (and (< (inc header-idx) (count rows))
+                             (some data-cell? (:cells (nth rows header-idx))))
+            [header & data] (cond->> (map (comp pad :cells) (drop header-idx rows))
+                              headerless? (cons (vec (repeat width ""))))
             data (vec data)
             groups (column-groups (:spans (nth rows header-idx)) data width)
             n-sub (sub-header-count groups data)
@@ -646,7 +669,8 @@
             without-repeats (fn [v] (into [] (keep-indexed (fn [i x] (when-not (repeated i) x))) v))
             body (without-repeats body)
             col-metas (column-ix-metas groups unit-map body
-                                       (without-repeats (vec (map :metas (drop (+ header-idx 1 n-sub) rows)))))
+                                       (without-repeats (vec (map :metas (drop (+ header-idx (if headerless? 0 1) n-sub)
+                                                                               rows)))))
             data-rows (mapv #(group-row groups :range %) body)
             keep-idx (non-blank-column-idx (into [header-row] data-rows))
             header-row (mapv header-row keep-idx)
@@ -686,6 +710,10 @@
      - a row right above the header with a single cell over two or more
        header cells (\"Year Ended December 31,\" over the years) is put
        before the names of those columns
+     - a table that begins with its data has no header: when the first row
+       with two cells has an amount, a percentage or a decimal (\"$1,507\",
+       not a year), it is a data row, and the columns are \"col_0\",
+       \"col_1\", ...
      - \"$\", \"(\", \")\" and \"%\" in cells of their own are merged into the
        adjacent number
      - a column whose cells are all numbers, blanks or dash placeholders
