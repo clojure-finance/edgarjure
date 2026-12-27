@@ -4,6 +4,8 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+## [0.5.13] — 2026-12-27
+
 ### Added
 - `e/ratios` gives the financial ratios of a company per fiscal year: Gross, Operating, EBITDA, Net and FCF Margin, Effective Tax Rate, ROE, ROA, Asset Turnover, Current and Quick Ratio, Debt to Equity, Debt to Assets, Net Debt to EBITDA and Interest Coverage. Long format with `:end`, `:ratio`, `:val` and the `:numerator` and `:denominator` it was computed from, or `:shape :wide` with one row per year: `(e/ratios "AAPL" :shape :wide)`. The values are those of `:view :compustat`, so what the year's own 10-K reported and never a later restatement; debt is `"DLTT (Compustat)"` plus `"DLC (Compustat)"`, lease liabilities included. ROE, ROA and Asset Turnover divide by the average of the opening and the closing balance. A ratio is left out when a part of it is missing or its denominator is not positive. `:as-of` and `:industry` as for the statements; annual only. `(e/ratio-definitions)` says what each ratio is made of. New namespace `edgar.ratios`.
 - `e/facts` and `e/panel` take `:start-date` and `:end-date`, and `e/facts` takes `:limit`. The dates bound the end of the period of a fact (`:end`), both days included, not the day it was filed: `(e/panel ["AAPL" "MSFT"] :concept "Assets" :start-date "2015-01-01")`. `:limit` keeps the first rows, which are the latest periods.
@@ -552,7 +554,8 @@ Initial release.
 - HTTP layer: SEC User-Agent identity (`e/init!`), 10 requests/second rate limiter, in-memory TTL cache, retry with exponential backoff on 429/5xx.
 - Four unused dependencies (`next.jdbc`, `honeysql`, `sqlite-jdbc`, `datajure`) moved to an optional `:future` alias.
 
-[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.12...HEAD
+[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.13...HEAD
+[0.5.13]: https://github.com/clojure-finance/edgarjure/compare/v0.5.12...v0.5.13
 [0.5.12]: https://github.com/clojure-finance/edgarjure/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/clojure-finance/edgarjure/compare/v0.5.10...v0.5.11
 [0.5.10]: https://github.com/clojure-finance/edgarjure/compare/v0.5.9...v0.5.10

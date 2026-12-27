@@ -39,7 +39,7 @@ Pull a company's income statement in two lines. Screen an XBRL line item across 
 
 ```clojure
 ;; deps.edn
-{:deps {com.github.clojure-finance/edgarjure {:mvn/version "0.5.12"}}}
+{:deps {com.github.clojure-finance/edgarjure {:mvn/version "0.5.13"}}}
 ```
 
 ## Getting Started
