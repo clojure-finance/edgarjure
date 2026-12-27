@@ -149,6 +149,23 @@
        the rest are restatements, which that view shows). 10-Q revenue
        (:val-q against REVTQ, 18,646 quarters): 122 to a match, 3 away. 40
        REITs, :normalized: 22 to a match, none away (64 -> 29).
+     Per rule (2026-12-27): 415 randomly drawn US firms (non-financial,
+       non-utility, assets >= $1B), periods ending 2009-2026, about 5,000
+       firm-years, current vintage, without FSDS. The rate of every rule is
+       in its EDN (:match-rate) and on its rows; the rate per item over all
+       firm-years, those without a value included, under :validation
+       :targets. They are far below those of the 13 industrials: Revenue
+       87%, XRD 81%, DP 68%, XSGA 37%, COGS 34%, OIADP 29%; SEQ 90%, RE
+       89%. Debt rules of the same day, old -> new: DLTT 67 -> 77%, DLC 58
+       -> 70%, 950 firm-years to a match and 2 away. Most firm-years
+       without a value had no debt line of the usual tags; counting the
+       tags they do have (lease liabilities), and for the wrong values of a
+       first rule the tags that explain the gap alone (convertible notes,
+       credit lines, notes payable), gave the rules. Stockholders Equity
+       derived from total liabilities without mezzanine items: 15 values
+       of SEQ, CEQ and TEQ to a match, none away. Total Liabilities
+       (:standardized) 89.4% of 5,069 firm-years, 99.5% on the 13
+       industrials.
 
    Known matching pitfalls this study codified into the harness:
      - Compustat DATADATE is calendar month-end; XBRL :end is the exact
