@@ -4,6 +4,9 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- Reloading `edgar.core` (`(require 'edgar.core :reload)`, or a reload from the editor) keeps the identity, the disk cache setting and the in-memory caches. Before, the identity was gone and the disk cache was off without a word. The registry of `e/unmapped-concepts` survives a reload of `edgar.financials` in the same way.
+
 ## [0.5.12] — 2026-12-26
 
 ### Changed

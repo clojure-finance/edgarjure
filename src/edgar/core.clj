@@ -9,8 +9,11 @@
 ;;; Identity (SEC requires User-Agent: "Name email")
 ;;; ---------------------------------------------------------------------------
 
-(def ^:dynamic *identity*
-  "SEC-required User-Agent string. Set via set-identity! before making requests."
+;; defonce here and for the state below: reloading this namespace must not
+;; forget the identity, switch the disk cache off or empty the caches
+(defonce ^{:dynamic true
+           :doc "SEC-required User-Agent string. Set via set-identity! before making requests."}
+  *identity*
   nil)
 
 (defn set-identity!
@@ -36,7 +39,7 @@
 ;;; eleventh request into the same second.
 ;;; ---------------------------------------------------------------------------
 
-(def ^:private rate-limiter
+(defonce ^:private rate-limiter
   (delay
     (let [bandwidth (-> (Bandwidth/builder)
                         (.capacity 1)
@@ -53,7 +56,7 @@
 ;;; HTTP client (hato, persistent connection pool)
 ;;; ---------------------------------------------------------------------------
 
-(def ^:private http-client
+(defonce ^:private http-client
   (delay (hato/build-http-client {:connect-timeout 10000
                                   :redirect-policy :always})))
 
@@ -73,7 +76,7 @@
 ;;; In-memory TTL cache
 ;;; ---------------------------------------------------------------------------
 
-(def ^:private cache (atom {}))
+(defonce ^:private cache (atom {}))
 
 (def ^:private eviction-interval
   "Number of cache-put! calls between full expired-entry sweeps.
@@ -82,10 +85,11 @@
    (dec eviction-interval) so the very next put after a clear always evicts."
   100)
 
-(def ^:private put-count
-  "Counts cache-put! calls mod eviction-interval.
+(defonce ^{:private true
+           :doc "Counts cache-put! calls mod eviction-interval.
    Initialised to (dec eviction-interval) so tests that call clear-cache!
-   first will trigger an eviction sweep on their first subsequent put."
+   first will trigger an eviction sweep on their first subsequent put."}
+  put-count
   (atom (dec eviction-interval)))
 
 (def ^:private cache-ttl-metadata
@@ -175,7 +179,7 @@
    once published, so a long TTL is safe)."
   (* 60 60 1000))
 
-(def ^:private raw-cache (atom {}))
+(defonce ^:private raw-cache (atom {}))
 
 (defn- raw-cache-get [url]
   (let [{:keys [value expires-at]} (get @raw-cache url)]
@@ -230,7 +234,7 @@
 ;;; daily-index files (rewritten while their period is open) get 24 hours.
 ;;; ---------------------------------------------------------------------------
 
-(def ^:private disk-cache-config (atom nil))
+(defonce ^:private disk-cache-config (atom nil))
 
 (def ^:private default-disk-cache-dir
   (str (System/getProperty "user.home") "/.edgarjure/http-cache"))

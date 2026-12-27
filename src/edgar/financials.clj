@@ -245,8 +245,8 @@
 
 ;; {concept {:count n :first-seen date :example-ciks #{...}}}; :count is the
 ;; number of distinct companies, tracked through unmapped-seen
-(def ^:private unmapped-registry (atom {}))
-(def ^:private unmapped-seen (atom #{}))
+(defonce ^:private unmapped-registry (atom {}))
+(defonce ^:private unmapped-seen (atom #{}))
 
 (defn- record-unmapped!
   "Record us-gaap concepts present in facts-ds (for the requested form) that
