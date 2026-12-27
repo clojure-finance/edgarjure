@@ -1631,3 +1631,58 @@ Operating income improved year over year.")
         (is (= "Revenue rose in the quarter." (result "I-2")))
         (is (= "None." (result "II-2")))
         (is (= "No reports were filed." (result "II-6")))))))
+
+(deftest title-mda-10q-test
+  ;; plain-text 10-Qs of the 1990s: "Item 2." only in the contents, and the
+  ;; MD&A under its title alone
+  (let [items (fn [text]
+                (with-redefs [edgar.filing/filing-html (fn [_] text)]
+                  (extract/extract-items {:form "10-Q"})))
+        prose (str/join " " (repeat 60 "Revenue rose in the quarter and costs fell."))
+        contents (str "PART I - FINANCIAL INFORMATION\n"
+                      "Item 1.  Financial Statements                         2\n"
+                      "Item 2.  Management's Discussion and Analysis         9\n"
+                      "PART II - OTHER INFORMATION\n"
+                      "Item 6.  Exhibits and Reports on Form 8-K            15\n\n"
+                      "                  BALANCE SHEETS\n\nTotal assets were 100.\n\n")
+        end (str "\n\nPART II - OTHER INFORMATION\n\n"
+                 "Item 6.  Exhibits and Reports on Form 8-K\n\nNo reports were filed.\n")]
+    (testing "the title alone is the heading, and its second line is no text"
+      (let [result (items (str contents
+                               "          MANAGEMENT'S DISCUSSION AND ANALYSIS OF\n"
+                               "       FINANCIAL CONDITION AND RESULTS OF OPERATIONS\n\n"
+                               prose end))]
+        (is (= prose (:text (result "I-2"))))
+        (is (= "MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS"
+               (:title (result "I-2"))))
+        (is (= "No reports were filed." (:text (result "II-6"))))))
+    (testing "the section ends at a PART II heading without an item below it"
+      (let [result (items (str contents "MANAGEMENT'S DISCUSSION AND ANALYSIS\n\n" prose
+                               "\n\nPART II - OTHER INFORMATION\n\nThere are no legal proceedings.\n\n"
+                               "Item 6.  Exhibits and Reports on Form 8-K\n\nNo reports were filed.\n"))]
+        (is (= prose (:text (result "I-2"))))))
+    (testing "a number alone before the title, and a blank line within it"
+      (let [result (items (str contents
+                               "2.   Management's Discussion and Analysis of Financial Condition and\n\n"
+                               "     Results of Operations\n\n" prose end))]
+        (is (= prose (:text (result "I-2"))))))
+    (testing "a sentence that begins with the words is the first line of the text"
+      (let [line "Management's discussion and analysis of earnings and related data"
+            result (items (str contents line "\nare presented below. " prose end))]
+        (is (= "" (:title (result "I-2"))))
+        (is (str/starts-with? (:text (result "I-2")) line))))
+    (testing "not when Item 2 has its text, nor for a short text under the title"
+      (let [with-heading (str/replace contents "Total assets were 100.\n\n"
+                                      (str "Total assets were 100.\n\nItem 2.  Management's Discussion and Analysis\n\n"
+                                           prose prose "\n\n"))
+            result (items (str with-heading "MANAGEMENT'S DISCUSSION AND ANALYSIS\n\n" prose end))]
+        (is (str/starts-with? (:text (result "I-2")) prose))
+        (is (str/includes? (:text (result "I-2")) "MANAGEMENT'S DISCUSSION AND ANALYSIS")))
+      (let [result (items (str contents "MANAGEMENT'S DISCUSSION AND ANALYSIS\n\nSee the annual report." end))]
+        (is (not (str/includes? (str (:text (result "I-2"))) "annual report")))))
+    (testing "a 10-K is left alone"
+      (with-redefs [edgar.filing/filing-html
+                    (fn [_] (str "Item 1.  Business\n\nWe make things.\n\n"
+                                 "MANAGEMENT'S DISCUSSION AND ANALYSIS\n\n" prose
+                                 "\n\nItem 2.  Properties\n\nOne plant.\n"))]
+        (is (str/includes? (:text ((extract/extract-items {:form "10-K"}) "1")) prose))))))

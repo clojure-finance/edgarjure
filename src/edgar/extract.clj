@@ -1831,6 +1831,78 @@
                  (conj [(.start m) (str/upper-case (.group m 1))])))
         acc))))
 
+(def ^:private mda-title-line
+  "A line that is the title of Management's Discussion and Analysis, or its
+   first line, and nothing else: no \"Item\", at most a bare number before it
+   (\"2.   Management's Discussion and Analysis of Financial Condition and\"),
+   and no page number behind it, as an entry of the contents has."
+  #"(?im)^[ \t]*(?:\d\.[ \t]+)?(MANAGEMENT['’`]?S[ \t]+DISCUSSION[ \t]+AND[ \t]+ANALYSIS(?:[ \t]+OF(?:[ \t]+[A-Za-z][A-Za-z ,]*)?)?)[ \t]*$")
+
+(defn- title-mda
+  "The headings of a plain-text 10-Q, with one more for a Management's
+   Discussion and Analysis whose heading in the body is the title alone,
+   \"MANAGEMENT'S DISCUSSION AND ANALYSIS OF\" / \"FINANCIAL CONDITION ...\",
+   while \"Item 2.\" stands only in the table of contents. Only when no
+   heading of item I-2 has 1,000 characters up to the next heading (an entry
+   of the contents may run over some lines). The heading is the first
+   such line after the last I-2 heading that is no entry of a table of
+   contents (no line with a page number at its end, an item or a part in the
+   600 characters below) and has 1,500 characters before the next heading.
+   A line in lower case is the first line of the text, and the title is blank.
+   Returns the heading, or nil."
+  [^String text headings]
+  (let [sized (map (fn [[h nxt]] (assoc h :size (- (long (if nxt (:start nxt) (count text))) (long (:end h)))))
+                   (partition-all 2 1 headings))
+        own (filter #(= "I-2" (:item-id %)) sized)
+        from (long (if (seq own) (:end (last own)) 0))
+        next-start (fn [pos] (or (some #(when (< pos (long (:start %))) (:start %)) headings) (count text)))
+        entry? (fn [end]
+                 (boolean (re-find #"(?im)[ \t.]{2,}\d{1,3}[ \t]*$|^[ \t]*(?:ITEM[ \t]+\d|PART[ \t]+I)"
+                                   (subs text end (min (count text) (+ (long end) 600))))))
+        ^java.util.regex.Matcher m (re-matcher mda-title-line text)
+        found (when (not-any? #(<= 1000 (long (:size %))) own)
+                (loop []
+                  (when (.find m)
+                    (let [start (.start m) end (.end m)]
+                      (if (and (<= from start)
+                               (not (sentence-goes-on? text start))
+                               (not (entry? end))
+                               (<= 1500 (- (long (next-start end)) end)))
+                        (let [title (str/replace (.group m 1) #"\s+" " ")]
+                          (if (or (title-case? title) (not (re-find #"\p{Ll}" title)))
+                            ;; the second line of the title is no text, also
+                            ;; after a blank line
+                            (let [[more line] (re-find #"^\r?\n(?:[ \t]*\r?\n)?([^\n]*)" (subs text end))
+                                  line (some-> line str/trim)]
+                              (if (and line (continues-title? title line))
+                                {:item-id "I-2" :title (str title " " (str/replace line #"\s+" " "))
+                                 :start start :end (+ end (count more))}
+                                {:item-id "I-2" :title title :start start :end end}))
+                            ;; a sentence that begins with these words is text
+                            {:item-id "I-2" :title "" :start start :end start}))
+                        (recur))))))]
+    (some-> found (assoc :below (subs text (:start found) (min (count text) (+ (long (:start found)) 250)))))))
+
+(defn- with-title-mda
+  "headings (tidied) with the heading that title-mda finds, if any. The
+   headings are tidied again from all of them (tidy, a function of the
+   headings before tidying), since the new one may stand between two headings
+   of an item that counted as one (the entry of the contents and the heading
+   in the body). The section ends at the next heading, or at a PART II heading
+   before it, which becomes a boundary without an item."
+  [^String text headings all tidy parts]
+  (if-let [found (title-mda text headings)]
+    (let [at? (fn [hs] (some #(= (:start found) (:start %)) hs))
+          again (tidy (sort-by :start (conj (vec all) found)))
+          headings (if (at? again) again (sort-by :start (conj (vec headings) found)))
+          stop (or (some #(when (< (long (:end found)) (long (:start %))) (:start %)) headings) (count text))
+          part (some (fn [[pos part]] (when (and (= "II" part) (< (long (:end found)) (long pos) (long stop))) pos))
+                     parts)]
+      (if part
+        (sort-by :start (conj (vec headings) {:item-id nil :title "" :start part :end part}))
+        headings))
+    headings))
+
 (defn- index-column
   "The document in whose column the pages stand that are all of an item, from
    start to end in text, when the heads of the columns (\"Form 10-K\", \"Annual
@@ -1909,12 +1981,15 @@
                                   (assoc h :below (subs text start (min (count text) (+ (long start) 250)))))
                                 matches)
                            items-map)
-         matches (->> (tidy-headings matches (or items-map {}) (constantly false))
-                      (map (fn [h]
-                             (assoc h
-                                    :mention? (or (after-prose? text h (or items-map {}))
-                                                  (runs-on? text h)))))
-                      (#(drop-strays % (or items-map {}))))]
+         tidy (fn [headings]
+                (->> (tidy-headings headings (or items-map {}) (constantly false))
+                     (map (fn [h]
+                            (assoc h
+                                   :mention? (or (after-prose? text h (or items-map {}))
+                                                 (runs-on? text h)))))
+                     (#(drop-strays % (or items-map {})))))
+         all matches
+         matches (cond->> (tidy all) parts? (#(with-title-mda text % all tidy parts)))]
      (into {}
            (for [[{:keys [item-id original-id title start end]} next-m] (partition-all 2 1 matches)
                  :when (target-ids item-id)]
@@ -2103,7 +2178,9 @@
    10-Q item ids carry their part: \"I-1\" ... \"I-4\", \"II-1\" ... \"II-6\"
    (\"I-2\" is MD&A, \"II-1A\" Risk Factors). The part is that of the last
    PART heading, or the one that the title of the item shows: many 10-Qs have
-   \"PART I\" only in their table of contents. User-supplied ids are
+   \"PART I\" only in their table of contents. A plain-text 10-Q whose
+   Management's Discussion and Analysis has the title alone as its heading,
+   without \"Item 2\", has it under \"I-2\" from that line on. User-supplied ids are
    normalized, so \"i 2\" and \"ii-1a\" work too.
 
    Example:
