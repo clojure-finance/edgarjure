@@ -2,6 +2,7 @@
   (:require [clojure.test :refer [deftest is testing]]
             [edgar.dataset :as dataset]
             [edgar.company :as company]
+            [edgar.filings :as filings]
             [edgar.xbrl :as xbrl]
             [tech.v3.dataset :as ds]))
 
@@ -242,3 +243,40 @@
         (is (= [2.0] (vals-of :as-of "2010-02-01")))
         (is (= [1.0 2.0] (vals-of)))
         (is (= [3.0] (vals-of :form "10-Q")))))))
+
+;;; ---------------------------------------------------------------------------
+;;; filings->dataset, get-filings-dataset
+;;; ---------------------------------------------------------------------------
+
+(def ^:private two-filings
+  [{:cik "0000320193" :form "10-K" :filingDate "2025-10-31" :accessionNumber "0000320193-25-000079"
+    :primaryDocument "aapl-20250927.htm" :primaryDocDescription "10-K" :reportDate "2025-09-27"
+    :isInlineXBRL 1 :size 9000000 :items ""}
+   {:cik "0000320193" :form "8-K" :filingDate "2025-10-30" :accessionNumber "0000320193-25-000077"
+    :primaryDocument "aapl-20251030.htm" :primaryDocDescription "8-K" :reportDate "2025-10-30"
+    :isInlineXBRL 1 :size 400000 :items "2.02,9.01"}])
+
+(deftest filings->dataset-test
+  (testing "one row per filing, the columns of a filing list"
+    (let [d (dataset/filings->dataset two-filings)]
+      (is (= "filings" (ds/dataset-name d)))
+      (is (= 2 (ds/row-count d)))
+      (is (= #{:cik :form :filingDate :accessionNumber :primaryDocument :primaryDocDescription
+               :reportDate :isInlineXBRL}
+             (set (ds/column-names d))))
+      (is (= ["10-K" "8-K"] (vec (:form d))))
+      (is (= ["0000320193-25-000079" "0000320193-25-000077"] (vec (:accessionNumber d))))))
+  (testing "a name, and a key that some filings lack"
+    (let [d (dataset/filings->dataset (update two-filings 1 dissoc :reportDate) :name "mine")]
+      (is (= "mine" (ds/dataset-name d)))
+      (is (= ["2025-09-27" nil] (vec (:reportDate d))))))
+  (testing "no filings"
+    (is (zero? (ds/row-count (dataset/filings->dataset []))))))
+
+(deftest get-filings-dataset-test
+  (let [seen (atom nil)]
+    (with-redefs [filings/get-filings (fn [& args] (reset! seen args) two-filings)]
+      (let [d (dataset/get-filings-dataset "AAPL" :form "10-K" :limit 2)]
+        (is (= ["AAPL" :form "10-K" :limit 2] @seen) "the options go to get-filings")
+        (is (= "AAPL filings" (ds/dataset-name d)))
+        (is (= ["2025-10-31" "2025-10-30"] (vec (:filingDate d))))))))

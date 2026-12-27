@@ -402,6 +402,48 @@
         (is (= 1 (count (filings/search-filings "climate risk" :limit 1))))))))
 
 ;;; ---------------------------------------------------------------------------
+;;; search-filings — paging with from=
+;;; ---------------------------------------------------------------------------
+
+(deftest search-filings-paging-test
+  (let [;; 250 documents in pages of 100; every fourth is an exhibit of the
+        ;; filing before it
+        docs (vec (for [i (range 250)]
+                    (if (= 3 (mod i 4))
+                      (efts-hit (format "0000815097-23-%06d" (dec i)) "ex-99.htm" "8-K")
+                      (efts-hit (format "0000815097-23-%06d" i) "main.htm" "8-K"))))
+        urls (atom [])
+        search (fn [limit]
+                 (reset! urls [])
+                 (with-redefs [core/edgar-get
+                               (fn [url & _]
+                                 (swap! urls conj url)
+                                 (let [from (parse-long (second (re-find #"&from=(\d+)" url)))]
+                                   {:hits {:hits (subvec docs (min from 250) (min (+ from 100) 250))
+                                           :total {:value 250 :relation "eq"}}}))]
+                   (vec (filings/search-filings "tariffs" :limit limit))))
+        froms (fn [] (mapv #(parse-long (second (re-find #"&from=(\d+)" %))) @urls))]
+    (testing "a limit within the first page takes one request"
+      (is (= 10 (count (search 10))))
+      (is (= [0] (froms))))
+    (testing "a larger limit goes on at the next offset, and only as far as needed"
+      (let [result (search 120)]
+        (is (= 120 (count result)))
+        (is (= 120 (count (distinct (map :accessionNumber result)))))
+        (is (= [0 100] (froms)))
+        (is (every? #(= "main.htm" (:document %)) result))))
+    (testing "it ends with the last page: 250 documents are 188 filings"
+      (is (= 188 (count (search 1000))))
+      (is (= [0 100 200] (froms))))
+    (testing "a filing whose documents are on two pages is there once"
+      (let [page (fn [from]
+                   [(efts-hit "0000815097-23-999999" (if (zero? from) "main.htm" "ex-1.htm") "8-K")])]
+        (with-redefs [core/edgar-get (fn [url & _]
+                                       (let [from (parse-long (second (re-find #"&from=(\d+)" url)))]
+                                         {:hits {:hits (page from) :total {:value 2}}}))]
+          (is (= ["main.htm"] (mapv :document (filings/search-filings "tariffs" :limit 5)))))))))
+
+;;; ---------------------------------------------------------------------------
 ;;; search-filings date parameters
 ;;; ---------------------------------------------------------------------------
 

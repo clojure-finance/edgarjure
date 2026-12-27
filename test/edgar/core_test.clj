@@ -530,3 +530,48 @@
               (.interrupt thread)
               (is (instance? InterruptedException (deref result 5000 :hangs)))
               (is (= 1 @connections)))))))))
+
+;;; ---------------------------------------------------------------------------
+;;; edgar-get-bytes
+;;; ---------------------------------------------------------------------------
+
+(deftest edgar-get-bytes-test
+  (core/set-identity! "Test test@example.com")
+  (testing "the body as bytes, asked for with the identity, and never cached"
+    (let [calls (atom [])
+          body (byte-array [80 75 3 4 0 -1])]
+      (with-redefs [hato.client/get (fn [url opts]
+                                      (swap! calls conj [url opts])
+                                      {:status 200 :body body})
+                    edgar.core/throttle! (fn [] nil)]
+        (is (= (seq body) (seq (core/edgar-get-bytes "https://example.com/a.zip"))))
+        (is (= (seq body) (seq (core/edgar-get-bytes "https://example.com/a.zip"))))
+        (is (= 2 (count @calls)) "each call is a request")
+        (let [[url opts] (first @calls)]
+          (is (= "https://example.com/a.zip" url))
+          (is (= :byte-array (:as opts)))
+          (is (= "Test test@example.com" (get-in opts [:headers "User-Agent"])))
+          (is (false? (:throw-exceptions? opts)))))))
+  (testing "a 503 is tried again, a 404 throws"
+    (let [n (atom 0)]
+      (with-redefs [hato.client/get (fn [_ _]
+                                      (if (= 1 (swap! n inc))
+                                        {:status 503 :body (byte-array 0)}
+                                        {:status 200 :body (byte-array [1 2])}))
+                    edgar.core/throttle! (fn [] nil)
+                    edgar.core/retry-base-ms 0]
+        (is (= [1 2] (seq (core/edgar-get-bytes "https://example.com/b.zip"))))
+        (is (= 2 @n))))
+    (with-redefs [hato.client/get (fn [_ _] {:status 404 :body (byte-array 0)})
+                  edgar.core/throttle! (fn [] nil)]
+      (is (thrown-with-msg? clojure.lang.ExceptionInfo #"HTTP 404"
+                            (core/edgar-get-bytes "https://example.com/c.zip")))))
+  (testing "no request without an identity"
+    (let [saved core/*identity*]
+      (try
+        (alter-var-root #'core/*identity* (constantly nil))
+        (with-redefs [hato.client/get (fn [_ _] (throw (AssertionError. "must not be called")))]
+          (is (= :edgar.core/missing-identity
+                 (try (core/edgar-get-bytes "https://example.com/d.zip")
+                      (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))))
+        (finally (alter-var-root #'core/*identity* (constantly saved)))))))
