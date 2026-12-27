@@ -42,9 +42,11 @@
     :else ""))
 
 (defn- clean-text
-  "Trim and normalise internal whitespace in a string."
+  "Trim and normalise internal whitespace in a string. Zero-width spaces and
+   the like, with which some filing software fills its empty cells, are left
+   out."
   [s]
-  (-> s str/trim (str/replace #"\s+" " ")))
+  (-> s (str/replace #"[\u200B-\u200D\u2060\uFEFF]" "") str/trim (str/replace #"\s+" " ")))
 
 (defn- cell-text
   "Extract cleaned text from a td or th hickory node."
@@ -240,14 +242,25 @@
 ;;; Table filtering — skip layout/navigation tables
 ;;; ---------------------------------------------------------------------------
 
+(def ^:private list-mark
+  "The mark of an entry of a list or of a note: a bullet, \"(1)\", \"a.\",
+   \"*\"."
+  #"[•·●▪◦○■□‣∙§*†‡\-–—]+|\(?(?:\d{1,3}|[A-Za-z]|[ivxIVX]+)[.)]")
+
 (defn- layout-table?
   "Return true if a table appears to be layout/navigation rather than data.
-   Heuristics: no data rows, or every data row has fewer than 2 non-blank
-   cells. The minimum number of data rows is governed by :min-rows in
-   extract-tables, not here."
-  [data-rows]
-  (or (empty? data-rows)
-      (every? #(< (count (remove str/blank? %)) 2) data-rows)))
+   Heuristics: no data rows, every data row has fewer than 2 non-blank
+   cells, or the rows (the header, if given, included) are the entries of a
+   list: a mark and a text. The minimum number of data rows is governed by
+   :min-rows in extract-tables, not here."
+  ([data-rows] (layout-table? nil data-rows))
+  ([header-row data-rows]
+   (or (empty? data-rows)
+       (every? #(< (count (remove str/blank? %)) 2) data-rows)
+       (every? (fn [row]
+                 (let [[mark & more] (remove str/blank? row)]
+                   (and (re-matches list-mark mark) (<= (count more) 1))))
+               (remove #(every? str/blank? %) (cons (or header-row []) data-rows))))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Grid → logical columns
@@ -330,13 +343,31 @@
   (every? (fn [p] (some (fn [[s e]] (and (<= s p) (< p e))) ranges))
           (keep-indexed (fn [i c] (when-not (str/blank? c) i)) row)))
 
+(def ^:private header-note
+  "A note in the label column of a header row, on the units of the table or
+   on what it shows: \"(Dollars in thousands)\", \"In millions, except per
+   share amounts\", \"(Unaudited)\", \"(Diluted earnings per share)\". Words in
+   brackets, so not the mark of a note (\"(1)\") or \"(Loss) income\"."
+  (re-pattern (str "(?i)\\((?=[^()]*\\s)[^()]*\\)|\\(?unaudited\\)?"
+                   "|(?:(?:u\\.?s\\.?\\s+)?(?:dollars?|amounts?|\\$|shares)\\b[^()]*?\\s+)?"
+                   "in\\s+(?:thousands|millions|billions)\\b[^()]*")))
+
+(defn- without-header-note
+  "row without a note (see header-note) in the grid range [s e) of the label
+   column, so that the last line of a header counts as one."
+  [[s e] row]
+  (reduce (fn [row p] (cond-> row (re-matches header-note (row p)) (assoc p "")))
+          row
+          (range s (min e (count row)))))
+
 (defn- sub-header-count
   "How many leading grid data rows are further header rows to fold into the
    column names. Walking from the top, a row folds when it is
    - a row before the first splitting row (see column-groups) whose
      non-blank cells all sit inside split header ranges (period/date rows,
      year rows above the row that fixed the split), or
-   - a label-less row — nothing under the first header range — with no
+   - a label-less row — nothing under the first header range that has text
+     in a data row — with no
      numeric cell and some text (\"(unaudited)\", a lone
      \"September 30, 2026\"), or
    - the splitting row itself, when its non-blanks all sit inside split
@@ -344,12 +375,18 @@
      or it is label-less with nothing parsing as a number (\"Amount\" /
      \"Rate\" under a year); folding stops there. A row with text under
      the first header range is data, never folded — an all-text row with
-     a real label (a signature or director grid) must survive."
+     a real label (a signature or director grid) must survive. A note
+     there (\"(Dollars in thousands)\", see header-note) is no label."
   [groups data-rows]
   (let [splits (filterv :split-by groups)
         srs (distinct (map :header-range splits))
         b (some->> (seq (map :split-by splits)) (reduce min))
-        first-range (:header-range (first groups))
+        ;; the label column: the first one with text in a data row, since a
+        ;; table may begin with an empty column
+        first-range (:header-range
+                     (or (first (filter (fn [g] (some #(seq (non-blank-positions (:range g) %)) data-rows))
+                                        groups))
+                         (first groups)))
         value-ranges (remove #{first-range} (distinct (map :header-range groups)))
         label-less-text? (fn [row]
                            (and (not-any? parse-number row)
@@ -358,7 +395,7 @@
     (loop [i 0]
       (if (>= i (count data-rows))
         i
-        (let [row (nth data-rows i)]
+        (let [row (without-header-note first-range (nth data-rows i))]
           (cond
             (and b (= i b)) (if (or (sub-header-row? srs row)
                                     (and (not-any? parse-number row)
@@ -392,6 +429,28 @@
             (mapv (fn [h s] (str/trim (str h " " s))) hdr (spread-row groups sub)))
           header-row
           sub-rows))
+
+(defn- repeated-header-rows
+  "The indices of the grid data rows that repeat the header: a table that
+   runs over several pages, or shows one period below the other, has its
+   header row again, with the sub-header rows that were folded into the
+   column names right below it. header and sub-rows are grid rows like data;
+   case and the place of a text within its header cell do not count."
+  [groups header sub-rows data]
+  (let [texts (fn [row] (mapv str/lower-case (group-row groups :header-range row)))
+        head (texts header)
+        subs (mapv texts sub-rows)]
+    (loop [i 0 out #{}]
+      (cond
+        (>= i (count data)) out
+        (= head (texts (nth data i)))
+        (let [n (->> (map (fn [sub j] (and (< j (count data)) (= sub (texts (nth data j)))))
+                          subs
+                          (iterate inc (inc i)))
+                     (take-while true?)
+                     count)]
+          (recur (+ i 1 n) (into out (range i (+ i 1 n)))))
+        :else (recur (inc i) out)))))
 
 (defn- column-ix-metas
   "Per logical column, the one iXBRL tagging its data cells agree on, with
@@ -517,9 +576,11 @@
    cell whose span covers them, fragments (\"$\", \"%\", \")\") are merged
    into their numbers, sub-header rows directly below the header (period
    dates, years, \"Amount\"/\"Rate\" labels) are folded into the column
-   names, and columns blank in every data row are removed. Numeric columns
-   whose cells carry one agreed iXBRL tagging get {:unit :scale} column
-   metadata, the unit ref resolved through unit-map (see column-ix-metas)."
+   names, rows further down that repeat the header are left out (see
+   repeated-header-rows), and columns blank in every data row are removed.
+   Numeric columns whose cells carry one agreed iXBRL tagging get {:unit
+   :scale} column metadata, the unit ref resolved through unit-map (see
+   column-ix-metas)."
   [table-node table-idx unit-map]
   (let [rows (->> (layout-rows (direct-rows table-node))
                   (map #(update % :cells merge-fragments))
@@ -534,16 +595,21 @@
             data (vec data)
             groups (column-groups (:spans (nth rows header-idx)) data width)
             n-sub (sub-header-count groups data)
+            sub-rows (subvec data 0 n-sub)
             header-row (fold-sub-headers groups
                                          (group-row groups :header-range header)
-                                         (subvec data 0 n-sub))
-            col-metas (column-ix-metas groups unit-map (subvec data n-sub)
-                                       (mapv :metas (drop (+ header-idx 1 n-sub) rows)))
-            data-rows (mapv #(group-row groups :range %) (subvec data n-sub))
+                                         sub-rows)
+            body (subvec data n-sub)
+            repeated (repeated-header-rows groups header sub-rows body)
+            without-repeats (fn [v] (into [] (keep-indexed (fn [i x] (when-not (repeated i) x))) v))
+            body (without-repeats body)
+            col-metas (column-ix-metas groups unit-map body
+                                       (without-repeats (vec (map :metas (drop (+ header-idx 1 n-sub) rows)))))
+            data-rows (mapv #(group-row groups :range %) body)
             keep-idx (non-blank-column-idx (into [header-row] data-rows))
             header-row (mapv header-row keep-idx)
             data-rows (mapv (fn [row] (mapv row keep-idx)) data-rows)]
-        (when-not (layout-table? data-rows)
+        (when-not (layout-table? header-row data-rows)
           (matrix->dataset (cons header-row data-rows) table-idx
                            (mapv col-metas keep-idx)))))))
 
@@ -572,6 +638,9 @@
        \"% of revenues\" pair per year) becomes one column per sub-column,
        and sub-header rows below the header (period dates, years,
        \"Amount\"/\"Rate\" labels) are folded into the column names
+     - a header row that the table repeats further down, as tables over
+       several pages or with one period below the other do, is left out
+       there, with its sub-header rows
      - \"$\", \"(\", \")\" and \"%\" in cells of their own are merged into the
        adjacent number
      - a column whose cells are all numbers, blanks or dash placeholders

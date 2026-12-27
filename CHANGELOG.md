@@ -4,6 +4,14 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+### Changed
+- `e/tables` reads more of a header and leaves out what is no data. On 109 filings of 2025 and 2026, 18,709 instead of 16,955 columns are numeric:
+  - A header row that the table has again further down, for a second period or on a next page, is left out there, with its sub-header rows. Before, it was a data row, and every column of the table stayed text.
+  - The last line of a header often has a note in the first column: `(Dollars in thousands)`, `In millions, except per share amounts`, `(Unaudited)`. It is part of the column names now. Before, the line was a data row, and `"Value"` or `"2026"` stood in the first row of each column. **A table with such a line and a single row of data has one row now, not two, so it needs `:min-rows 1`.**
+  - Cells that hold only a zero-width space, as the filings of one filing agent do, are empty. Before, such a row was the header, and the columns were named `"​"`, `"​_1"`, `"​_2"`.
+  - In a table that begins with an empty column, rows of text are data. Before, they were all taken for header lines, and a list of exhibits with its descriptions was no table at all.
+  - A list set as a table, bullets or the marks of notes (`(1)`, `*`) with their texts, is no table.
+
 ### Fixed
 - Item 1 of a 10-K is found in more filings. Of 45 10-Ks of 2004 to 2010 in which `e/items` had no Item 1, or only its entry in the table of contents, 37 have it now. In 1,350 random 10-Ks of 1996 to 2010, 94 items are found that were missing, and in 2,638 plain-text filings another 30; no item is lost. The cases:
   - A letter for the number: `Item I. Business`, `ITEM l. BUSINESS` (11 of the 45; common in plain-text filings).

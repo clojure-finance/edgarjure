@@ -711,3 +711,88 @@
       (is (= ["Costs" "2008" "2007"] (ds/column-names d)))
       (is (= [["Fiber" 247 192] ["Labor" 36 46]]
              (mapv (fn [[l & ns]] (into [l] (map long) ns)) (ds/rowvecs d)))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Repeated headers, notes in the header, empty first columns, lists
+;;; ---------------------------------------------------------------------------
+
+(defn- tables-of [& rows]
+  (with-redefs [edgar.filing/filing-html
+                (fn [_] (str "<html><body><table>" (str/join rows) "</table></body></html>"))]
+    (vec (tables/extract-tables {}))))
+
+(defn- tr [& cells] (str "<tr>" (str/join (map #(str "<td>" % "</td>") cells)) "</tr>"))
+
+(defn- rows-of [d] (mapv (fn [row] (mapv #(if (number? %) (long %) %) row)) (ds/rowvecs d)))
+
+(deftest repeated-header-row-test
+  (testing "a header that the table repeats for a second period is left out, so the columns stay numeric"
+    (let [[d] (tables-of (tr "(In millions)" "Wrangler" "Lee" "Total")
+                         (tr "Three months ended September 2026" "" "" "")
+                         (tr "Revenues" "410" "190" "600")
+                         (tr "Profit" "70" "20" "90")
+                         (tr "(in millions)" "Wrangler" "Lee" "Total")
+                         (tr "Three months ended September 2025" "" "" "")
+                         (tr "Revenues" "400" "200" "600"))]
+      (is (= ["(In millions)" "Wrangler" "Lee" "Total"] (ds/column-names d)))
+      (is (= [["Three months ended September 2026" nil nil nil] ["Revenues" 410 190 600] ["Profit" 70 20 90]
+              ["Three months ended September 2025" nil nil nil] ["Revenues" 400 200 600]]
+             (rows-of d)))))
+  (testing "with its sub-header row"
+    (let [periods "<tr><td></td><td colspan=\"2\">Three months</td><td colspan=\"2\">Nine months</td></tr>"
+          [d] (tables-of periods
+                         (tr "" "2026" "2025" "2026" "2025")
+                         (tr "Sales" "10" "9" "30" "27")
+                         periods
+                         (tr "" "2026" "2025" "2026" "2025")
+                         (tr "Costs" "7" "6" "21" "18")
+                         (tr "Income" "3" "3" "9" "9"))]
+      (is (= ["col_0" "Three months 2026" "Three months 2025" "Nine months 2026" "Nine months 2025"] (ds/column-names d)))
+      (is (= [["Sales" 10 9 30 27] ["Costs" 7 6 21 18] ["Income" 3 3 9 9]] (rows-of d)))))
+  (testing "a data row with the words of the header in other columns stays"
+    (let [[d] (tables-of (tr "Name" "Shares") (tr "Shares" "Name") (tr "Smith" "100"))]
+      (is (= 2 (ds/row-count d))))))
+
+(deftest zero-width-spaces-test
+  (testing "cells that only hold a zero-width space are empty: the header is the row with the years"
+    (let [z "&#8203;"
+          [d] (tables-of (tr z z z) (tr z "2026" "2025") (tr "Sales" "10" "9") (tr "Costs" "7" "6"))]
+      (is (= ["col_0" "2026" "2025"] (ds/column-names d)))
+      (is (= [["Sales" 10 9] ["Costs" 7 6]] (rows-of d))))))
+
+(deftest note-in-the-label-column-test
+  (testing "the last line of a header with a note on the units in the label column is folded"
+    (let [[d] (tables-of "<tr><td></td><td colspan=\"2\">Less Than 12 Months</td><td colspan=\"2\">Total</td></tr>"
+                         (tr "(Dollars in thousands)" "Value" "Loss" "Value" "Loss")
+                         (tr "Treasury securities" "4,964" "34" "4,964" "34")
+                         (tr "Agency securities" "21,988" "1,725" "21,988" "1,725"))]
+      (is (= ["(Dollars in thousands)" "Less Than 12 Months Value" "Less Than 12 Months Loss" "Total Value" "Total Loss"]
+             (ds/column-names d)))
+      (is (= [["Treasury securities" 4964 34 4964 34] ["Agency securities" 21988 1725 21988 1725]] (rows-of d)))))
+  (testing "also above the years, which are numbers"
+    (let [[d] (tables-of "<tr><td></td><td colspan=\"2\">Three months</td><td colspan=\"2\">Nine months</td></tr>"
+                         (tr "In millions, except per share amounts" "2026" "2025" "2026" "2025")
+                         (tr "Sales" "10" "9" "30" "27")
+                         (tr "Costs" "7" "6" "21" "18"))]
+      (is (= ["In millions, except per share amounts" "Three months 2026" "Three months 2025" "Nine months 2026" "Nine months 2025"]
+             (ds/column-names d)))
+      (is (= [["Sales" 10 9 30 27] ["Costs" 7 6 21 18]] (rows-of d)))))
+  (testing "a label in brackets that is no note stays data"
+    (let [[d] (tables-of (tr "" "Plan" "Status") (tr "(a)" "Pension" "Frozen") (tr "(b)" "Savings" "Open"))]
+      (is (= [["(a)" "Pension" "Frozen"] ["(b)" "Savings" "Open"]] (rows-of d))))))
+
+(deftest empty-first-column-test
+  (testing "the labels may stand in the second column: rows of text are data, not header lines"
+    (let [[d] (tables-of (tr "" "Exhibit Number" "Description")
+                         (tr "" "Exhibit 10.1" "Incentive plan")
+                         (tr "" "Exhibit 10.2" "Form of award agreement"))]
+      (is (= ["Exhibit Number" "Description"] (ds/column-names d)))
+      (is (= [["Exhibit 10.1" "Incentive plan"] ["Exhibit 10.2" "Form of award agreement"]] (rows-of d))))))
+
+(deftest list-set-as-a-table-test
+  (testing "bullets or note marks with their texts are no data table"
+    (is (= [] (tables-of (tr "•" "We may not raise capital.") (tr "•" "Our products are regulated.") (tr "•" "Others compete."))))
+    (is (= [] (tables-of (tr "(1)" "Member of the committee.") (tr "(2)" "Includes 100 shares.") (tr "*" "Filed herewith."))))
+    (is (= [] (tables-of (tr "" "●" "First.") (tr "" "●" "Second.") (tr "" "●" "Third.")))))
+  (testing "a numbered table with figures stays"
+    (is (= 1 (count (tables-of (tr "No." "Name" "Shares") (tr "1." "Smith" "100") (tr "2." "Jones" "200")))))))
