@@ -225,40 +225,42 @@
 ;;; ---------------------------------------------------------------------------
 
 (deftest download-index-test
-  (fs/with-temp-dir [dir {}]
-    (testing "one file per year and quarter, the bytes as fetched"
-      (let [urls (atom [])
-            result (with-redefs [core/edgar-get-bytes (fn [url]
-                                                        (swap! urls conj url)
-                                                        (.getBytes (str "index of " url) "UTF-8"))]
-                     (download/download-index! 2023 2024 (str dir) :type "master" :quarters [1 4]))
-            path (fn [year q] (str (fs/path dir (str year) (str "QTR" q) "master.idx")))]
-        (is (= ["https://www.sec.gov/Archives/edgar/full-index/2023/QTR1/master.idx"
-                "https://www.sec.gov/Archives/edgar/full-index/2023/QTR4/master.idx"
-                "https://www.sec.gov/Archives/edgar/full-index/2024/QTR1/master.idx"
-                "https://www.sec.gov/Archives/edgar/full-index/2024/QTR4/master.idx"]
-               @urls))
-        (is (= [{:status :ok :path (path 2023 1)} {:status :ok :path (path 2023 4)}
-                {:status :ok :path (path 2024 1)} {:status :ok :path (path 2024 4)}]
-               result))
-        (is (= "index of https://www.sec.gov/Archives/edgar/full-index/2024/QTR4/master.idx"
-               (slurp (path 2024 4))))))
-    (testing "company.idx and all four quarters by default"
-      (let [urls (atom [])]
-        (with-redefs [core/edgar-get-bytes (fn [url] (swap! urls conj url) (byte-array 0))]
-          (download/download-index! 2020 2020 (str dir)))
-        (is (= (mapv #(str "https://www.sec.gov/Archives/edgar/full-index/2020/QTR" % "/company.idx") [1 2 3 4])
-               @urls))))
-    (testing "a quarter that fails gets an error, the others are still written"
-      (let [result (with-redefs [core/edgar-get-bytes
-                                 (fn [url]
-                                   (if (str/includes? url "QTR2")
-                                     (throw (ex-info "HTTP 403 from SEC API" {:status 403}))
-                                     (.getBytes "x" "UTF-8")))]
-                     (download/download-index! 2019 2019 (str dir) :type "form" :quarters [1 2 3]))]
-        (is (= [:ok :error :ok] (mapv :status result)))
-        (is (= {:status :error :accession-number "2019/QTR2" :type :exception
-                :message "HTTP 403 from SEC API"}
-               (second result)))
-        (is (fs/exists? (fs/path dir "2019" "QTR3" "form.idx")))
-        (is (not (fs/exists? (fs/path dir "2019" "QTR2" "form.idx"))))))))
+  (let [dir (fs/create-temp-dir)]
+    (try
+      (testing "one file per year and quarter, the bytes as fetched"
+        (let [urls (atom [])
+              result (with-redefs [core/edgar-get-bytes (fn [url]
+                                                          (swap! urls conj url)
+                                                          (.getBytes (str "index of " url) "UTF-8"))]
+                       (download/download-index! 2023 2024 (str dir) :type "master" :quarters [1 4]))
+              path (fn [year q] (str (fs/path dir (str year) (str "QTR" q) "master.idx")))]
+          (is (= ["https://www.sec.gov/Archives/edgar/full-index/2023/QTR1/master.idx"
+                  "https://www.sec.gov/Archives/edgar/full-index/2023/QTR4/master.idx"
+                  "https://www.sec.gov/Archives/edgar/full-index/2024/QTR1/master.idx"
+                  "https://www.sec.gov/Archives/edgar/full-index/2024/QTR4/master.idx"]
+                 @urls))
+          (is (= [{:status :ok :path (path 2023 1)} {:status :ok :path (path 2023 4)}
+                  {:status :ok :path (path 2024 1)} {:status :ok :path (path 2024 4)}]
+                 result))
+          (is (= "index of https://www.sec.gov/Archives/edgar/full-index/2024/QTR4/master.idx"
+                 (slurp (path 2024 4))))))
+      (testing "company.idx and all four quarters by default"
+        (let [urls (atom [])]
+          (with-redefs [core/edgar-get-bytes (fn [url] (swap! urls conj url) (byte-array 0))]
+            (download/download-index! 2020 2020 (str dir)))
+          (is (= (mapv #(str "https://www.sec.gov/Archives/edgar/full-index/2020/QTR" % "/company.idx") [1 2 3 4])
+                 @urls))))
+      (testing "a quarter that fails gets an error, the others are still written"
+        (let [result (with-redefs [core/edgar-get-bytes
+                                   (fn [url]
+                                     (if (str/includes? url "QTR2")
+                                       (throw (ex-info "HTTP 403 from SEC API" {:status 403}))
+                                       (.getBytes "x" "UTF-8")))]
+                       (download/download-index! 2019 2019 (str dir) :type "form" :quarters [1 2 3]))]
+          (is (= [:ok :error :ok] (mapv :status result)))
+          (is (= {:status :error :accession-number "2019/QTR2" :type :exception
+                  :message "HTTP 403 from SEC API"}
+                 (second result)))
+          (is (fs/exists? (fs/path dir "2019" "QTR3" "form.idx")))
+          (is (not (fs/exists? (fs/path dir "2019" "QTR2" "form.idx"))))))
+      (finally (fs/delete-tree dir)))))

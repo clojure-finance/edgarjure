@@ -1547,3 +1547,87 @@ Operating income improved year over year.")
       (is (= "Listed." (get-in with-item-5 ["5" :text])))
       (is (str/ends-with? (get-in with-item-5 ["14" :text]) "(c) Exhibits"))
       (is (= "(c) Exhibits" (get-in without ["5" :text]))))))
+
+;;; ---------------------------------------------------------------------------
+;;; 10-Q without a "PART I" heading in the body
+;;; ---------------------------------------------------------------------------
+
+(def ^:private no-part-one-10q-html
+  ;; "PART I" stands in the table of contents only; the body goes from the
+  ;; contents to the statements and names its first item "Item 2"
+  "<html><body>
+   <table>
+    <tr><td>PART I - FINANCIAL INFORMATION</td></tr>
+    <tr><td>Item 1.</td><td>Financial Statements</td><td>2</td></tr>
+    <tr><td>Item 2.</td><td>Management's Discussion and Analysis of Financial Condition and Results of Operations</td><td>27</td></tr>
+    <tr><td>Item 3.</td><td>Quantitative and Qualitative Disclosures About Market Risk</td><td>47</td></tr>
+    <tr><td>Item 4.</td><td>Controls and Procedures</td><td>47</td></tr>
+    <tr><td>PART II - OTHER INFORMATION</td></tr>
+    <tr><td>Item 1.</td><td>Legal Proceedings</td><td>48</td></tr>
+    <tr><td>Item 2.</td><td>Unregistered Sales of Equity Securities and Use of Proceeds</td><td>48</td></tr>
+    <tr><td>Item 3.</td><td>Defaults Upon Senior Securities</td><td>48</td></tr>
+    <tr><td>Item 4.</td><td>Mine Safety Disclosures</td><td>48</td></tr>
+    <tr><td>Item 6.</td><td>Exhibits</td><td>49</td></tr>
+   </table>
+   <p>Condensed Consolidated Balance Sheets</p>
+   <p>Total assets were 100.</p>
+   <p>Item 2. Management's Discussion and Analysis of Financial Condition and Results of Operations</p>
+   <p>Revenue rose in the quarter.</p>
+   <p>Item 3. Quantitative and Qualitative Disclosures About Market Risk</p>
+   <p>Rates did not change much.</p>
+   <p>Item 4. Controls and Procedures</p>
+   <p>The controls are effective.</p>
+   <p>PART II - OTHER INFORMATION</p>
+   <p>Item 1. Legal Proceedings</p>
+   <p>No material proceedings.</p>
+   <p>Item 2. Unregistered Sales of Equity Securities and Use of Proceeds</p>
+   <p>No shares were sold.</p>
+   <p>Item 3. Defaults Upon Senior Securities</p>
+   <p>None.</p>
+   <p>Item 4. Mine Safety Disclosures</p>
+   <p>Not applicable.</p>
+   <p>Item 6. Exhibits</p>
+   <p>Exhibit 31.1</p>
+  </body></html>")
+
+(deftest part-by-title-10q-test
+  (let [items (fn [html]
+                (with-redefs [edgar.filing/filing-html (fn [_] html)]
+                  (update-vals (extract/extract-items {:form "10-Q"}) :text)))]
+    (testing "the items of Part I are found by their titles when the body has no PART I heading"
+      (let [result (items no-part-one-10q-html)]
+        (is (= "Revenue rose in the quarter." (result "I-2")))
+        (is (= "Rates did not change much." (result "I-3")))
+        (is (str/starts-with? (result "I-4") "The controls are effective."))
+        (is (= "No shares were sold." (result "II-2")))
+        (is (= "None." (result "II-3")))
+        (is (= "Not applicable." (result "II-4")))
+        (is (str/includes? (result "I-1") "Total assets were 100."))))
+    (testing "and those of Part II when its heading is missing"
+      (let [result (items (str/replace no-part-one-10q-html "<p>PART II - OTHER INFORMATION</p>" ""))]
+        (is (= "Revenue rose in the quarter." (result "I-2")))
+        (is (= "No material proceedings." (result "II-1")))
+        (is (= "No shares were sold." (result "II-2")))
+        (is (= "Exhibit 31.1" (result "II-6")))))
+    (testing "a title of the filing's own leaves the item in the part of the last heading"
+      (let [result (items (html "<p>PART II</p>"
+                                "<p>Item 2. Share Repurchases</p><p>None in the quarter.</p>"
+                                "<p>Item 6. Exhibits</p><p>Exhibit 31.1</p>"))]
+        (is (= "None in the quarter." (result "II-2")))
+        (is (nil? (result "I-2")))))
+    (testing "plain text, also when the title is on the line below the number"
+      (let [text (str "PART I - FINANCIAL INFORMATION\n"
+                      "Item 1.  Financial Statements                         2\n"
+                      "Item 2.  Management's Discussion and Analysis         9\n"
+                      "PART II - OTHER INFORMATION\n"
+                      "Item 2.  Changes in Securities                       15\n"
+                      "Item 6.  Exhibits and Reports on Form 8-K            15\n\n"
+                      "                  BALANCE SHEETS\n\nTotal assets were 100.\n\n"
+                      "ITEM 2.\nMANAGEMENT'S DISCUSSION AND ANALYSIS\n\nRevenue rose in the quarter.\n\n"
+                      "PART II - OTHER INFORMATION\n\n"
+                      "Item 2.  Changes in Securities\n\nNone.\n\n"
+                      "Item 6.  Exhibits and Reports on Form 8-K\n\nNo reports were filed.\n")
+            result (items text)]
+        (is (= "Revenue rose in the quarter." (result "I-2")))
+        (is (= "None." (result "II-2")))
+        (is (= "No reports were filed." (result "II-6")))))))

@@ -844,6 +844,21 @@
   [item-id title items-map]
   (titled-as? {:title title} [(get items-map item-id) (earlier-labels item-id)]))
 
+(defn- part-by-title
+  "The part of a 10-Q that the heading of an item belongs to, part being the
+   one of the last PART heading. Many 10-Qs have \"PART I\" only in their table
+   of contents, and go from there straight to the financial statements: \"Item
+   2. Management's Discussion and Analysis\" then comes after the \"PART II\" of
+   the contents. So when the title is that of the item with this number in the
+   other part, and not that of the item in this one, the other part counts."
+  [part id title items-map]
+  (let [number (normalize-item-id id)
+        titled? (fn [p] (let [item-id (with-part number p)]
+                          (and (items-map item-id) (own-title? item-id title items-map))))]
+    (or (when-not (or (str/blank? title) (and part (titled? part)))
+          (first (filter titled? (remove #{part} ["I" "II"]))))
+        part)))
+
 (def ^:private business-title
   #"(?i)(?:description\s+of\s+)?(?:(?:the|our)\s+)?business\.?")
 
@@ -1107,7 +1122,9 @@
 
    With :parts? true (10-Q), the most recent \"PART I\"/\"PART II\" heading
    is tracked and item ids are prefixed with it (\"I-2\", \"II-1A\"), so the
-   Part I and Part II items that share a number both survive. :items-map
+   Part I and Part II items that share a number both survive; a heading with
+   the title of the other part's item belongs to that part (see
+   part-by-title). :items-map
    (the form's item labels) helps resolve-letter-suffix read glued all-caps
    headings; in a 10-K whose numbers are not the usual ones, :item-id is the
    usual one and :original-id that of the filing (see renumbering). With :pieces,
@@ -1140,7 +1157,11 @@
                                (when-not (mention?) m)))
                     m (re-matcher item-pattern text)
                     [id title] (when (.find m) (heading-id+title m items-map))
-                    part (if (and parts? prefix-part) prefix-part part)
+                    part (cond
+                           (not parts?) part
+                           prefix-part prefix-part
+                           (and id items-map (not part-m)) (part-by-title part id title items-map)
+                           :else part)
                     ;; the title over line breaks in the source, where item-pattern stops
                     after-number (when id
                                    (str (peek (re-find item-pattern (str/replace text #"\s+" " ")))))
@@ -1847,7 +1868,8 @@
    repeat a heading do not (see tidy-headings), nor do mentions of an item
    within a sentence (see sentence-goes-on?) and headings out of place (see
    drop-strays). With :parts? true
-   (10-Q), ids are prefixed with the most recent PART heading (\"I-2\");
+   (10-Q), ids are prefixed with the most recent PART heading (\"I-2\"), or
+   with the part that the title of the item shows (see part-by-title);
    :items-map is passed to resolve-letter-suffix. With :remove-tables? true,
    <TABLE> blocks are left out.
 
@@ -1857,13 +1879,24 @@
   ([text target-ids] (extract-items-text text target-ids {}))
   ([text target-ids {:keys [parts? items-map remove-tables?]}]
    (let [parts (when parts? (part-starts text))
-         part-at (fn [pos]
-                   (some->> parts
-                            (take-while #(< (first %) pos))
-                            last second))
-         matches (for [{:keys [id title start end]} (heading-matches text items-map)
+         part-at (fn [pos] (last (take-while #(< (first %) pos) parts)))
+         ;; the part of the last PART heading, or the one that the title of an
+         ;; item has shown since (see part-by-title)
+         with-parts (fn [headings]
+                      (:out (reduce (fn [{:keys [part heading out]} {:keys [id title start end] :as h}]
+                                      (let [[_ named :as at] (part-at start)
+                                            part (if (= at heading) part named)
+                                            title (if (str/blank? title)
+                                                    (str (re-find #"\S[^\n]*" (subs text end (min (count text) (+ (long end) 200)))))
+                                                    title)
+                                            part (part-by-title part id title (or items-map {}))]
+                                        {:part part :heading at :out (conj out (assoc h :part part))}))
+                                    {:out []}
+                                    headings)))
+         matches (for [{:keys [id title start end part]} (cond-> (heading-matches text items-map)
+                                                           parts? with-parts)
                        :let [item-id (cond-> (normalize-item-id id)
-                                       parts? (with-part (part-at start)))
+                                       parts? (with-part part))
                              title (str/replace title #"^[\s\-–—]+|\s+[\-–—]*$" "")]
                        ;; "Item No. 1" of the matters put to a vote
                        :when (or (not (re-find numbered-no (subs text start end)))
@@ -2068,7 +2101,9 @@
    others.
 
    10-Q item ids carry their part: \"I-1\" ... \"I-4\", \"II-1\" ... \"II-6\"
-   (\"I-2\" is MD&A, \"II-1A\" Risk Factors). User-supplied ids are
+   (\"I-2\" is MD&A, \"II-1A\" Risk Factors). The part is that of the last
+   PART heading, or the one that the title of the item shows: many 10-Qs have
+   \"PART I\" only in their table of contents. User-supplied ids are
    normalized, so \"i 2\" and \"ii-1a\" work too.
 
    Example:
