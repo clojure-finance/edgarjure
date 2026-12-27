@@ -129,6 +129,14 @@
    [:view {:optional true} [:maybe ViewKw]]
    [:industry {:optional true} [:maybe IndustryKw]]])
 
+(def RatiosArgs
+  "e/ratios."
+  [:map {:closed true}
+   [:ticker-or-cik TickerOrCIK]
+   [:shape ShapeKw]
+   [:as-of {:optional true} [:maybe ISODate]]
+   [:industry {:optional true} [:maybe IndustryKw]]])
+
 (def FrameArgs
   [:map {:closed true}
    [:concept NonBlankString]

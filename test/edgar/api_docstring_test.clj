@@ -218,6 +218,7 @@
                "balance" #(e/balance "AAPL" :zzz 1)
                "cashflow" #(e/cashflow "AAPL" :zzz 1)
                "financials" #(e/financials "AAPL" :zzz 1)
+               "ratios" #(e/ratios "AAPL" :zzz 1)
                "concepts-for" #(e/concepts-for :income :zzz 1)
                "unmapped-concepts" #(e/unmapped-concepts :zzz 1)
                "save-unmapped-concepts!" #(e/save-unmapped-concepts! :path "/nonexistent/x" :zzz 1)
@@ -231,11 +232,11 @@
           (is (= ::schema/invalid-args (:type (ex-data ex))) fn-name)
           (is (= {:zzz ["disallowed key"]} (:errors (ex-data ex))) fn-name))))
     (testing "every function of edgar.api that takes options is in the list above"
-      (is (= 28 (->> (ns-publics 'edgar.api)
+      (is (= 29 (->> (ns-publics 'edgar.api)
                      vals
                      (filter #(some (fn [args] (some #{'&} args)) (:arglists (meta %))))
                      count))
-          "24 functions and 4 aliases: a new one needs a closed schema and a line above"))
+          "25 functions and 4 aliases: a new one needs a closed schema and a line above"))
     (testing "a misspelled option gets a suggestion"
       (is (= {:asof ["should be spelled :as-of"]}
              (:errors (ex-data (error #(e/income "AAPL" :asof "2015-01-01"))))))

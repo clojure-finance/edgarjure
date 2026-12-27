@@ -19,6 +19,7 @@
             [edgar.extract :as extract]
             [edgar.xbrl :as xbrl]
             [edgar.financials :as financials]
+            [edgar.ratios :as ratios-ns]
             [edgar.reclass :as reclass]
             [edgar.dataset :as dataset]
             [edgar.tables :as tables-ns]
@@ -348,7 +349,10 @@
    filings keep their own lines.
    In a filing without item headings, whose index gives the pages of each
    item, an item has the text of those pages, :method :cross-reference-index,
-   :pages and :index-entry (see edgar.extract/extract-items).
+   :pages and :index-entry (see edgar.extract/extract-items). In a 10-K in
+   an order of its own, an item that neither a heading nor such pages give is
+   the section that the table of contents links to under the title of the
+   item: :method :contents-links.
    An item whose text is elsewhere has :refers-to, which is :annual-report,
    :proxy, :exhibit or :same-document (\"See page F-1\"); its :text is only the
    reference then. An MD&A at the end of the filing itself, such as in an
@@ -748,6 +752,44 @@
     {:income (:income-statement stmts)
      :balance (:balance-sheet stmts)
      :cashflow (:cash-flow stmts)}))
+
+(defn ratios
+  "Return the financial ratios of a company per fiscal year as a long-format
+   dataset: columns :end (fiscal year end), :ratio, :val, :numerator and
+   :denominator, newest year first.
+   Ratios: Gross Margin, Operating Margin, EBITDA Margin, Net Margin, FCF
+   Margin, Effective Tax Rate, ROE, ROA, Asset Turnover, Current Ratio, Quick
+   Ratio, Debt to Equity, Debt to Assets, Net Debt to EBITDA, Interest
+   Coverage. What each is made of: (e/ratio-definitions).
+   The values are those first reported in the year's 10-K (:view :compustat),
+   so a ratio never uses a later restatement. Debt is long-term debt plus
+   debt in current liabilities, lease liabilities included (\"DLTT
+   (Compustat)\" + \"DLC (Compustat)\"); EBITDA is operating income plus
+   depreciation and amortization. ROE, ROA and Asset Turnover divide by the
+   average of the opening and the closing balance, so they start in the
+   second year. A ratio is left out when one of its parts is missing or its
+   denominator is zero or negative.
+   Options:
+     :shape    - :long (default) or :wide (one row per year, one column per
+                 ratio)
+     :as-of    - ISO date string \"YYYY-MM-DD\": only filings made on or
+                 before that day are used
+     :industry - :standard | :bank | :insurance | :reit, as for e/income
+   Example: (e/ratios \"AAPL\" :shape :wide)"
+  [ticker-or-cik & {:keys [shape as-of industry] :or {shape :long} :as opts}]
+  (schema/validate! schema/RatiosArgs (assoc opts :ticker-or-cik ticker-or-cik :shape shape))
+  (ratios-ns/ratios ticker-or-cik :shape shape :as-of as-of :industry industry))
+
+(defn ratio-definitions
+  "Return what e/ratios computes: {:ratios [{:ratio :numerator :denominator}
+   ...] :derived [[label formula] ...] :averaged [label ...]}. Numerators and
+   denominators are line items of the statements, or one of :derived (EBITDA,
+   Debt, Net Debt, Quick Assets, each with its formula), or the \"Average
+   ...\" of an :averaged balance sheet item."
+  []
+  {:ratios ratios-ns/definitions
+   :derived ratios-ns/derived-items
+   :averaged ratios-ns/averaged-items})
 
 ;;; ---------------------------------------------------------------------------
 ;;; Long-name aliases
