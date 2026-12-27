@@ -50,6 +50,15 @@
     (is (nil? (schema/validate! schema/CompanyArgs {:ticker-or-cik 320193})))
     (is (nil? (schema/validate! schema/FilingArgs {:ticker-or-cik 320193 :form "10-K"})))
     (is (nil? (schema/validate! schema/PanelArgs {:tickers ["AAPL" 789019] :form "10-K"}))))
+  (testing "e/facts and e/panel take a range of dates"
+    (is (nil? (schema/validate! schema/FactsArgs {:ticker-or-cik "AAPL" :start-date "2020-01-01"
+                                                  :end-date "2023-12-31" :limit 5})))
+    (is (nil? (schema/validate! schema/PanelArgs {:tickers ["AAPL"] :form "10-K"
+                                                  :start-date "2020-01-01" :end-date "2023-12-31"})))
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (schema/validate! schema/FactsArgs {:ticker-or-cik "AAPL" :start-date "2020"})))
+    (is (thrown? clojure.lang.ExceptionInfo
+                 (schema/validate! schema/PanelArgs {:tickers ["AAPL"] :form "10-K" :limit 5}))))
   (testing "throws on zero, negative or non-integer numbers and other types"
     (doseq [bad [0 -1 3.5 :AAPL ["AAPL"]]]
       (is (thrown? clojure.lang.ExceptionInfo

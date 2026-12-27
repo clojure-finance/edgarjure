@@ -145,6 +145,22 @@
              (vec (tech.v3.dataset/column result-reversed :end)))
           ":desc result must be identical regardless of input order"))))
 
+(deftest get-facts-dataset-period-and-limit-test
+  (let [facts (fn [& opts]
+                (with-redefs [edgar.xbrl/get-company-facts (fn [_] stub-facts-map)]
+                  (vec (ds/column (apply xbrl/get-facts-dataset "0000000001" opts) :end))))]
+    (testing ":start-date and :end-date bound the end of the period, both inclusive"
+      (is (= ["2024-09-30" "2023-09-30"] (facts :start-date "2023-09-30")))
+      (is (= ["2023-09-30" "2022-09-30"] (facts :end-date "2023-09-30")))
+      (is (= ["2023-09-30"] (facts :start-date "2022-10-01" :end-date "2024-09-29")))
+      (is (= [] (facts :start-date "2025-01-01"))))
+    (testing ":limit keeps the first rows of the sorted result"
+      (is (= ["2024-09-30"] (facts :limit 1)))
+      (is (= ["2022-09-30" "2023-09-30"] (facts :sort :asc :limit 2)))
+      (is (= ["2023-09-30"] (facts :end-date "2023-12-31" :limit 1)))
+      (is (= [] (facts :limit 0)))
+      (is (= 3 (count (facts :limit 10)))))))
+
 (deftest facts->dataset-units-and-column-order-test
   ;; regression (AAPL live): unit keys parse as keywords, and "USD/shares"
   ;; became the namespaced keyword :USD/shares whose (name ...) is "shares" -

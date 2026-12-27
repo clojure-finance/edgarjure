@@ -57,15 +57,19 @@
      :concept   - string or collection of concept strings to keep (default all)
      :form      - \"10-K\" | \"10-Q\" (default \"10-K\"), each with its amendments
                   and transition reports (10-KT, 10-QT)
+     :start-date, :end-date - \"YYYY-MM-DD\" strings; only periods that end
+                  on or after :start-date and on or before :end-date
      :as-of     - \"YYYY-MM-DD\" string; exclude filings submitted after this date
                   and keep only the most recently filed observation per [ticker concept unit start end]"
-  [tickers & {:keys [concept form as-of] :or {form "10-K"}}]
+  [tickers & {:keys [concept form start-date end-date as-of] :or {form "10-K"}}]
   (let [results (doall
                  (for [ticker tickers]
                    (try
                      (let [cik (company/company-cik ticker)
                            d (xbrl/get-facts-dataset cik
                                                      :concept concept
+                                                     :start-date start-date
+                                                     :end-date end-date
                                                      :sort nil)
                            d (cond-> d
                                form (ds/filter-column :form #(util/form-or-amendment? form %)))]

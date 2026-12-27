@@ -82,21 +82,34 @@
         (ds/select-columns d (into lead (remove (set lead)) (ds/column-names d))))
       d)))
 
+(defn- in-period?
+  "True when a period that ends on `end` ends on or after start-date and on
+   or before end-date (\"YYYY-MM-DD\" strings; nil = no bound)."
+  [start-date end-date end]
+  (let [end (str end)]
+    (and (or (nil? start-date) (not (neg? (compare end start-date))))
+         (or (nil? end-date) (not (pos? (compare end end-date)))))))
+
 (defn get-facts-dataset
   "Fetch company facts for a CIK and return as a tech.ml.dataset.
    Options:
-     :concept - string or set of strings to filter concepts
-     :form    - \"10-K\" | \"10-Q\" to filter by form type
-     :sort    - :desc (default) or :asc — sort :end column descending/ascending
-                Pass nil to skip sorting."
-  [cik & {:keys [concept form sort] :or {sort :desc}}]
+     :concept    - string or set of strings to filter concepts
+     :form       - \"10-K\" | \"10-Q\" to filter by form type
+     :start-date - \"YYYY-MM-DD\"; only periods that end on or after it
+     :end-date   - \"YYYY-MM-DD\"; only periods that end on or before it
+     :sort       - :desc (default) or :asc — sort :end column descending/ascending
+                   Pass nil to skip sorting.
+     :limit      - keep the first n rows, after filtering and sorting"
+  [cik & {:keys [concept form start-date end-date sort limit] :or {sort :desc}}]
   (let [concepts (concept-set concept)
         ds (-> cik get-company-facts facts->dataset)]
     (cond-> ds
       concepts (ds/filter-column :concept #(contains? concepts %))
       form (ds/filter-column :form #(= % form))
+      (or start-date end-date) (ds/filter-column :end #(in-period? start-date end-date %))
       (= sort :desc) (ds/sort-by #(get % :end) #(compare %2 %1))
-      (= sort :asc) (ds/sort-by #(get % :end) compare))))
+      (= sort :asc) (ds/sort-by #(get % :end) compare)
+      limit (ds/head limit))))
 
 (defn get-concepts
   "Return a dataset of all XBRL concepts available for a CIK.

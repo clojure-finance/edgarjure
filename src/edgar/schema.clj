@@ -90,7 +90,10 @@
   [:map {:closed true}
    [:ticker-or-cik TickerOrCIK]
    [:concept {:optional true} [:maybe ConceptArg]]
-   [:form {:optional true} [:maybe FormType]]])
+   [:form {:optional true} [:maybe FormType]]
+   [:start-date {:optional true} [:maybe ISODate]]
+   [:end-date {:optional true} [:maybe ISODate]]
+   [:limit {:optional true} [:maybe NonNegInt]]])
 
 (def ViewKw
   [:enum {:error/message "must be :as-reported, :normalized, :standardized or :compustat"}
@@ -138,6 +141,8 @@
    [:tickers [:sequential TickerOrCIK]]
    [:concept {:optional true} [:maybe ConceptArg]]
    [:form FormType]
+   [:start-date {:optional true} [:maybe ISODate]]
+   [:end-date {:optional true} [:maybe ISODate]]
    [:as-of {:optional true} [:maybe ISODate]]])
 
 (def SearchArgs

@@ -338,6 +338,9 @@ Pre-2001 plain-text filings are parsed line by line (item headings such as `ITEM
 (e/facts "AAPL")
 (e/facts "AAPL" :concept "Assets")
 (e/facts "AAPL" :concept ["Assets" "NetIncomeLoss"] :form "10-K")
+;; Only periods that end within a range of dates; :limit keeps the first n rows (latest first)
+(e/facts "AAPL" :concept "Assets" :start-date "2020-01-01" :end-date "2023-12-31")
+(e/facts "AAPL" :concept "Assets" :form "10-K" :limit 5)
 ;; :unit is the full XBRL unit: "USD", "shares", per-share facts "USD/shares"
 
 ;; Discover what concepts are available
@@ -485,6 +488,8 @@ For bulk standardization work, `edgar.fsds` downloads the SEC Financial Statemen
 ```clojure
 (e/panel ["AAPL" "MSFT" "GOOG"] :concept "Assets")
 (e/panel ["AAPL" "MSFT" "GOOG"] :concept ["Assets" "NetIncomeLoss"] :form "10-Q")
+;; Only periods that end in 2015 or later (:end-date for the other bound)
+(e/panel ["AAPL" "MSFT" "GOOG"] :concept "Assets" :start-date "2015-01-01")
 
 ;; Pivot long → wide: one row per [ticker end] for panel input, one column per concept
 (e/pivot some-facts-ds)

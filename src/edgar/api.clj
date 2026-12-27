@@ -568,17 +568,26 @@
 (defn facts
   "Fetch XBRL company facts as a tech.ml.dataset.
    Options:
-     :concept - string or collection of strings to filter concepts
-     :form    - \"10-K\" | \"10-Q\" (default: no filter)
+     :concept    - string or collection of strings to filter concepts
+     :form       - \"10-K\" | \"10-Q\" (default: no filter)
+     :start-date - \"YYYY-MM-DD\"; only periods that end on or after it
+     :end-date   - \"YYYY-MM-DD\"; only periods that end on or before it
+     :limit      - the first n rows (rows are sorted by :end, latest first)
+   The dates are compared with :end, the last day of the period of a fact,
+   not with the day it was filed.
    Example:
      (e/facts \"AAPL\")
      (e/facts \"AAPL\" :concept \"Assets\")
-     (e/facts \"AAPL\" :concept [\"Assets\" \"NetIncomeLoss\"] :form \"10-K\")"
-  [ticker-or-cik & {:keys [concept form] :as opts}]
+     (e/facts \"AAPL\" :concept [\"Assets\" \"NetIncomeLoss\"] :form \"10-K\")
+     (e/facts \"AAPL\" :concept \"Assets\" :start-date \"2020-01-01\" :end-date \"2023-12-31\")"
+  [ticker-or-cik & {:keys [concept form start-date end-date limit] :as opts}]
   (schema/validate! schema/FactsArgs (assoc opts :ticker-or-cik ticker-or-cik))
   (xbrl/get-facts-dataset (company/company-cik ticker-or-cik)
                           :concept concept
-                          :form form))
+                          :form form
+                          :start-date start-date
+                          :end-date end-date
+                          :limit limit))
 
 (defn frame
   "Fetch cross-sectional data for a concept across all companies for a period.
@@ -826,6 +835,8 @@
      :concept - string or collection of strings (default all concepts)
      :form    - \"10-K\" (default) or \"10-Q\"; the facts of its amendments
                 (10-K/A) and transition reports (10-KT) are included
+     :start-date, :end-date - \"YYYY-MM-DD\" strings; only periods that end
+                on or after :start-date and on or before :end-date
      :as-of   - \"YYYY-MM-DD\" string; point-in-time filter — excludes filings submitted
                 after this date and deduplicates per [ticker concept unit start end]
                 keeping the most recently filed observation available at that date
@@ -834,10 +845,12 @@
    {:ticker :type :status :message} for each.
    Example:
      (e/panel [\"AAPL\" \"MSFT\" \"GOOG\"] :concept [\"Assets\" \"NetIncomeLoss\"])
-     (e/panel [\"AAPL\" \"MSFT\"] :concept \"Assets\" :as-of \"2022-01-01\")"
-  [tickers & {:keys [concept form as-of] :or {form "10-K"} :as opts}]
+     (e/panel [\"AAPL\" \"MSFT\"] :concept \"Assets\" :as-of \"2022-01-01\")
+     (e/panel [\"AAPL\" \"MSFT\"] :concept \"Assets\" :start-date \"2015-01-01\")"
+  [tickers & {:keys [concept form start-date end-date as-of] :or {form "10-K"} :as opts}]
   (schema/validate! schema/PanelArgs (assoc opts :tickers tickers :form form))
-  (dataset/multi-company-facts tickers :concept concept :form form :as-of as-of))
+  (dataset/multi-company-facts tickers :concept concept :form form
+                               :start-date start-date :end-date end-date :as-of as-of))
 
 (defn pivot
   "Pivot a long-format facts dataset to wide format.

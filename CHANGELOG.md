@@ -4,6 +4,9 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+### Added
+- `e/facts` and `e/panel` take `:start-date` and `:end-date`, and `e/facts` takes `:limit`. The dates bound the end of the period of a fact (`:end`), both days included, not the day it was filed: `(e/panel ["AAPL" "MSFT"] :concept "Assets" :start-date "2015-01-01")`. `:limit` keeps the first rows, which are the latest periods.
+
 ### Changed
 - `e/tables` reads more of a header and leaves out what is no data. On 109 filings of 2025 and 2026, 18,709 instead of 16,955 columns are numeric:
   - A header row that the table has again further down, for a second period or on a next page, is left out there, with its sub-header rows. Before, it was a data row, and every column of the table stayed text.

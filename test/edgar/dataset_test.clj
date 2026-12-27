@@ -60,6 +60,20 @@
           (is (nil? (:failed (meta result))))
           (is (= "" (str err))))))))
 
+(deftest multi-company-facts-period-test
+  (testing ":start-date and :end-date reach the facts of every company"
+    (let [seen (atom [])]
+      (with-redefs [edgar.company/company-cik (fn [t] t)
+                    edgar.xbrl/get-facts-dataset
+                    (fn [cik & {:as opts}]
+                      (swap! seen conj [cik (select-keys opts [:start-date :end-date])])
+                      (ds/->dataset [{:concept "Assets" :unit "USD" :end "2023-12-31" :val 1
+                                      :form "10-K" :filed "2024-01-15"}]))]
+        (dataset/multi-company-facts ["A" "B"] :start-date "2020-01-01" :end-date "2023-12-31")
+        (is (= [["A" {:start-date "2020-01-01" :end-date "2023-12-31"}]
+                ["B" {:start-date "2020-01-01" :end-date "2023-12-31"}]]
+               @seen))))))
+
 (deftest multi-company-facts-as-of-dedup-test
   (let [restated [{:taxonomy "us-gaap" :concept "Assets" :unit "USD"
                    :start nil :end "2023-12-31" :val 900 :accn "0001-23-000001"
