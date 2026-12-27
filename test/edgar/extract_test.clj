@@ -1761,7 +1761,7 @@ Operating income improved year over year.")
               "2" ["Properties" "One plant."]}
              (select-keys (items-of doc) ["1" "1B" "2"]))))))
 
-;;; nlpjure's feedback on 0.5.13
+;;; From a consumer's rerun on 0.5.13
 
 (deftest entry-of-a-list-test
   (let [pad (str/join (repeat 700 " "))

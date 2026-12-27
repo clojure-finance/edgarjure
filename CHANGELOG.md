@@ -4,6 +4,8 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+## [0.5.14] — 2026-12-27
+
 ### Fixed
 - `e/items`, from a rerun of a consumer on 0.5.13 (checked on 1,200 random 10-Ks of 1996 to 2010 and 4,400 plain-text filings, old against new: about 130 items changed, no section of an item lost):
   - An item that only a table of contents names is its entry there and no more. Before, such an item ran from its entry to the next heading found, through the rest of the contents (Item 1A of a 10-K without risk factors was `Item 2. Description of Property 15 Item 3. ...`) or through the whole filing (Item 1 of Entergy's 10-K for 2003: 136,722 words). An entry with nothing behind its title is left out, and so is every such item with `:remove-tables? true`, as before. In a 10-Q, `"I-1"` of a filing without a heading for its financial statements is now the text between the contents and the MD&A, without the rest of the contents.
@@ -567,7 +569,8 @@ Initial release.
 - HTTP layer: SEC User-Agent identity (`e/init!`), 10 requests/second rate limiter, in-memory TTL cache, retry with exponential backoff on 429/5xx.
 - Four unused dependencies (`next.jdbc`, `honeysql`, `sqlite-jdbc`, `datajure`) moved to an optional `:future` alias.
 
-[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.13...HEAD
+[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.14...HEAD
+[0.5.14]: https://github.com/clojure-finance/edgarjure/compare/v0.5.13...v0.5.14
 [0.5.13]: https://github.com/clojure-finance/edgarjure/compare/v0.5.12...v0.5.13
 [0.5.12]: https://github.com/clojure-finance/edgarjure/compare/v0.5.11...v0.5.12
 [0.5.11]: https://github.com/clojure-finance/edgarjure/compare/v0.5.10...v0.5.11
