@@ -38,6 +38,14 @@
     (is (= "" (text-of "<p> &nbsp;\n</p>")))
     (is (= "" (text/join-pieces [])))))
 
+(deftest page-tags-in-html-test
+  (testing "WPS Resources 2003: the <PAGE> of a plain-text filing made into HTML goes, with the page number above it"
+    (is (= "One plant.\n\nUpper Peninsula Power\n\nAnother plant."
+           (text-of "<p>One plant.</p><p>-2-</p><p>&lt;PAGE&gt;</p><p>Upper Peninsula Power</p><p>Another plant.</p>")))
+    (is (= "One plant.\n\nFinance" (text-of "<p>One plant.</p><p>&lt;PAGE&gt; 3</p><p>Finance</p>"))))
+  (testing "a number elsewhere stays"
+    (is (= "One plant.\n\n2\n\nFinance" (text-of "<p>One plant.</p><p>2</p><p>Finance</p>")))))
+
 (deftest inline-elements-test
   (testing "inline elements do not split a word or detach punctuation"
     (is (= "Our first, best product."

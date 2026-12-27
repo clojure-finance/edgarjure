@@ -920,7 +920,7 @@
     (testing "not when Item 1 has a heading, or when little text follows"
       (is (= ["Business" "Widgets."]
              (item-1 (html toc "<p>PART I</p>" business "<p>Item 1. Business</p><p>Widgets.</p>" rest-of))))
-      (is (str/starts-with? (second (item-1 (html toc "<p>PART I</p><p>Note.</p>" rest-of))) "3\nItem 1A.")))))
+      (is (= "3" (second (item-1 (html toc "<p>PART I</p><p>Note.</p>" rest-of))))))))
 
 (deftest html-without-an-html-tag-test
   (testing "G-III 2008: a page that begins with a <div> is HTML"
@@ -1760,3 +1760,143 @@ Operating income improved year over year.")
               "1B" ["Unresolved Staff Comments" "None."]
               "2" ["Properties" "One plant."]}
              (select-keys (items-of doc) ["1" "1B" "2"]))))))
+
+;;; nlpjure's feedback on 0.5.13
+
+(deftest entry-of-a-list-test
+  (let [pad (str/join (repeat 700 " "))
+        row (fn [& cells] (str "<tr>" (str/join (map #(str "<td>" pad % "</td>") cells)) "</tr>"))
+        body (str "<p>Item 1. Description of Business</p><p>We sell travel.</p>"
+                  "<p>Item 2. Description of Property</p><p>One office.</p>"
+                  "<p>Item 3. Legal Proceedings</p><p>None.</p>")]
+    (testing "Kinder Travel 2009: a table of contents is a list of items whatever white space its source has"
+      (let [toc (str "<table>" (row "Item 1. Description of Business" "5") (row "Item 1A. Risk Factors" "")
+                     (row "Item 2. Description of Property" "15") (row "Item 3. Legal Proceedings" "15") "</table>")
+            items (items-of (html toc body))]
+        (is (= #{"1" "2" "3"} (set (keys items))) "an entry with nothing behind its title is no item")
+        (is (= "We sell travel." (second (items "1"))))))
+    (testing "an entry is no more than that entry"
+      (let [toc (str "<table>" (row "Item 1. Description of Business" "5") (row "Item 1B. Unresolved Staff Comments" "N/A")
+                     (row "Item 2. Description of Property" "15") (row "Item 3. Legal Proceedings" "15") "</table>")]
+        (is (= "N/A" (second ((items-of (html toc body)) "1B"))))
+        (is (not (contains? (items-of (html toc body) :remove-tables? true) "1B")))))
+    (testing "Entergy 2003: a table of contents with several entries for an item, in an order of its own"
+      (let [entry (fn [title item page]
+                    (str "<tr><td>" title "</td><td>" item "</td><td>" page "</td></tr>"
+                         (str/join (for [i (range 4)] (str "<tr><td>A section of the report, number " i "</td><td></td><td>" page "</td></tr>")))))
+            toc (str "<table>"
+                     (entry "Entergy's Business" "Part I. Item 1." 1)
+                     (entry "Management's Financial Discussion and Analysis" "Part II. Item 7." 5)
+                     (entry "Consolidated Financial Statements" "Part II. Item 8." 43)
+                     (entry "Utility" "Part I. Item 1." 104)
+                     (entry "Management's Financial Discussion and Analysis" "Part II. Item 7." 147)
+                     (entry "Financial Statements" "Part II. Item 8." 163)
+                     (entry "Non-Utility Nuclear" "Part I. Item 1." 127)
+                     "</table>")
+            report (str/join (repeat 60 "<p>The results of the year were good, and the notes say why.</p>"))
+            items (items-of (html toc "<p>PART I</p>" report "<p>Item 2. Properties</p><p>Plants.</p>"))]
+        (is (= "Plants." (second (items "2"))))
+        (is (not (str/includes? (str (second (items "1"))) "results of the year"))
+            "Item 1 is not all that stands between PART I and Item 2")))))
+
+(deftest lettered-number-of-another-item-test
+  (let [doc (fn [heading]
+              (html "<p>Item 1. Business</p><p>Widgets.</p>"
+                    heading "<p>Text of this section.</p>"
+                    "<p>Item 2. Properties</p><p>One plant.</p>"
+                    "<p>Item 7. Management's Discussion and Analysis of Financial Condition</p><p>A good year.</p>"
+                    "<p>Item 10. Directors and Executive Officers of the Registrant</p><p>See the proxy statement.</p>"))]
+    (testing "Antigenics 2003: Item 1A with the title of Item 10 is no Item 1A, and ends Item 1"
+      (let [items (items-of (doc "<p>Item 1A. Directors and Executive Officers of the Registrant</p>"))]
+        (is (not (contains? items "1A")))
+        (is (= ["Business" "Widgets."] (items "1")))
+        (is (= "See the proxy statement." (second (items "10"))))))
+    (testing "a title with a word of the item's own stays"
+      (is (= "Text of this section."
+             (second ((items-of (doc "<p>Item 7A. Management's Discussion of Market Risk</p>")) "7A")))))))
+
+(deftest title-in-the-source-test
+  (testing "Boatatopia 2008: a line break of the source within the title"
+    (is (= ["PLAN OF OPERATION" "We plan."]
+           ((items-of (html "<p>ITEM 1. BUSINESS</p><p>Boats.</p>"
+                            "<p>ITEM\n7.&#160;&#160;&#160;&#160;PLAN\nOF OPERATION</p><p>We plan.</p>"
+                            "<p>ITEM 8. FINANCIAL STATEMENTS</p><p>See below.</p>"))
+            "7"))))
+  (testing "Business Marketing Services 2009: a first word split after its first letter"
+    (is (= ["Risk Factors" "It may rain."]
+           ((items-of (html "<p>ITEM 1 Business</p><p>Marketing.</p>"
+                            "<p><a name=\"1a\">ITEM 1A</a>&#160;&#160;&#160;R<!--EFPlaceholder-->\n isk\nFactors</p><p>It may rain.</p>"
+                            "<p>ITEM 2 Properties</p><p>One office.</p>"))
+            "1A"))))
+  (testing "\"Item 9.A CONTROLS\" is Item 9A"
+    (is (= {"9" ["CHANGES IN AND DISAGREEMENTS WITH ACCOUNTANTS" "None."]
+            "9A" ["CONTROLS AND PROCEDURES" "They work."]
+            "9B" ["OTHER INFORMATION" "None"]}
+           (select-keys (items-of (html "<p>Item 9. CHANGES IN AND DISAGREEMENTS WITH ACCOUNTANTS</p><p>None.</p>"
+                                        "<p>Item 9.A CONTROLS AND PROCEDURES</p><p>They work.</p>"
+                                        "<p>Item 9.B OTHER INFORMATION</p><p>None</p>"
+                                        "<p>Item 10. Directors and Executive Officers</p><p>See proxy.</p>"))
+                        ["9" "9A" "9B"])))))
+
+(deftest plain-text-item-one-test
+  (let [f (fn [text] (update-vals (#'extract/extract-items-text text (set (keys extract/items-10k)) {:items-map extract/items-10k})
+                                  (juxt :title :text)))
+        business (str/join "\n" (repeat 40 "We make widgets of many kinds and sell them everywhere."))
+        rest-of "\n\nITEM 2. PROPERTIES\n\nOne plant.\n\nITEM 3. LEGAL PROCEEDINGS\n\nNone.\n"]
+    (testing "Safeco 1998: PART I on the line of the heading"
+      (let [items (f (str "PART I  ITEM 1. BUSINESS\n\nGENERAL\n\n" business rest-of))]
+        (is (= "BUSINESS" (first (items "1"))))
+        (is (str/starts-with? (second (items "1")) "GENERAL\n\nWe make widgets"))))
+    (testing "not in a list of the documents incorporated by reference, nor before a sentence"
+      (let [items (f (str "Part IV, Item 14\n\nITEM 1. BUSINESS\n\n" business rest-of
+                          "\nPART I, Item 3. There are no legal proceedings pending.\n"
+                          "\nPart II, Item 7, \"Management's Discussion and Analysis\" says more.\n"))]
+        (is (= #{"1" "2" "3"} (set (keys items))))
+        (is (str/starts-with? (second (items "3")) "None."))))
+    (testing "Widecom 1998: PART I and BUSINESS, no item number"
+      (let [items (f (str "                PART I\n\nBUSINESS\n\nTHE COMPANY\n\n" business rest-of))]
+        (is (= "BUSINESS" (first (items "1"))))
+        (is (str/starts-with? (second (items "1")) "THE COMPANY\n\nWe make widgets"))
+        (is (str/ends-with? (second (items "1")) "everywhere."))))
+    (testing "PART I alone: the title is blank; MasTec 1998: BUSINESS alone"
+      (is (= "" (first ((f (str "PART I\n\n" business rest-of)) "1"))))
+      (is (= "BUSINESS" (first ((f (str "Cover page.\n\n            BUSINESS\n\nGeneral\n\n" business rest-of)) "1")))))
+    (testing "not when Item 1 has a heading with text, or when little text follows"
+      (is (= ["BUSINESS" "Widgets."] ((f (str "PART I\n\n" business "\n\nITEM 1. BUSINESS\n\nWidgets." rest-of)) "1")))
+      (is (not (contains? (f (str "PART I\n\nNote." rest-of)) "1"))))
+    (testing "Quipp 2003: \"ITEM I -- BUSINESS\""
+      (is (= "BUSINESS" (first ((f (str "ITEM I -- BUSINESS\n\n" business rest-of)) "1")))))))
+
+(deftest plain-text-strays-and-lists-test
+  (let [f (fn [text] (update-vals (#'extract/extract-items-text text (set (keys extract/items-10k)) {:items-map extract/items-10k})
+                                  (juxt :title :text)))
+        prose (fn [word] (str/join "\n" (repeat 12 (str "The " word " of the company are described in these lines of text."))))]
+    (testing "JWGenesis 1998: the matters put to a vote are numbered as items, and none of them is one"
+      (let [items (f (str "ITEM 1. BUSINESS\n\n" (prose "products")
+                          "\n\nITEM 2. PROPERTIES\n\n" (prose "plants")
+                          "\n\nITEM 3. LEGAL PROCEEDINGS\n\n" (prose "lawsuits")
+                          "\n\nITEM 4. SUBMISSION OF MATTERS TO A VOTE OF SECURITY HOLDERS\n\nThe votes were:\n"
+                          "\nItem 1. Election of Directors:\n\nAll were elected.\n"
+                          "\nItem 2. Approval and Adoption of the Stock Option Plan\n\nApproved.\n"
+                          "\nItem 3. Approval and Adoption of the Bonus Plan\n\nApproved.\n"
+                          "\nITEM 5. MARKET FOR THE REGISTRANT'S COMMON EQUITY\n\n" (prose "shares") "\n"))]
+        (is (= "BUSINESS" (first (items "1"))))
+        (is (str/starts-with? (second (items "1")) "The products"))
+        (is (str/starts-with? (second (items "2")) "The plants"))
+        (is (str/starts-with? (second (items "3")) "The lawsuits"))))
+    (testing "Aon 2001: an index of the items at the end does not stand for the sections"
+      (let [titles ["BUSINESS" "PROPERTIES" "LEGAL PROCEEDINGS" "SUBMISSION OF MATTERS TO A VOTE OF SECURITY HOLDERS"
+                    "MARKET FOR THE REGISTRANT'S COMMON STOCK" "SELECTED FINANCIAL DATA"
+                    "MANAGEMENT'S DISCUSSION AND ANALYSIS" "FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA"
+                    "CHANGES IN AND DISAGREEMENTS WITH ACCOUNTANTS" "DIRECTORS AND EXECUTIVE OFFICERS OF THE REGISTRANT"]
+            body (str/join (map-indexed (fn [i t] (str "ITEM " (inc i) ". " t "\n\n" (prose "matters") "\n\n")) titles))
+            index (str/join (map-indexed (fn [i t] (str "Item " (inc i) ". " (str/capitalize t) "    Annual Report, page " (+ 10 i) "\n")) titles))
+            items (f (str body "CROSS REFERENCE SHEET\n\n" index "\nSIGNATURES\n\n" (prose "signatures")))]
+        (is (str/starts-with? (second (items "1")) "The matters"))
+        (is (str/starts-with? (second (items "7")) "The matters"))))
+    (testing "\"ITEM 7.A QUANTITATIVE\" is Item 7A"
+      (is (= "QUANTITATIVE AND QUALITATIVE DISCLOSURES ABOUT MARKET RISK"
+             (first ((f (str "ITEM 7. MANAGEMENT'S DISCUSSION AND ANALYSIS\n\nA good year.\n\n"
+                             "ITEM 7.A QUANTITATIVE AND QUALITATIVE DISCLOSURES ABOUT MARKET RISK\n\nRates.\n\n"
+                             "ITEM 8. FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA\n\nSee below.\n"))
+                     "7A")))))))

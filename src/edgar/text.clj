@@ -557,9 +557,25 @@
             (recur out moved (cons whole later))))
         (recur (-> out (conj p) (into moved)) [] more)))))
 
+(defn- without-page-tags
+  "text without the paragraphs that are a \"<PAGE>\" tag, as the HTML made
+   from a plain-text filing has them, and without the page number in the
+   paragraph above each (as plain-pages does for plain text)."
+  [text]
+  (if-not (re-find #"(?i)<PAGE>" text)
+    text
+    (->> (str/split text #"\n\n" -1)
+         (reduce (fn [out p]
+                   (cond
+                     (not (re-matches page-tag-line p)) (conj out p)
+                     (and (seq out) (re-matches page-number-line (peek out))) (pop out)
+                     :else out))
+                 [])
+         (str/join "\n\n"))))
+
 (defn join-pieces
   "The text of consecutive pieces. Sentences that run over a page break are
-   put together again."
+   put together again, and \"<PAGE>\" tags left out with their page numbers."
   [ps]
   (let [sb (StringBuilder.)]
     (doseq [[break ^String text] ps :when text]
@@ -570,7 +586,7 @@
       (when (pos? (.length sb))
         (.append sb ^String (separators break)))
       (.append sb text))
-    (rejoin-pages (str/trim (str sb)))))
+    (without-page-tags (rejoin-pages (str/trim (str sb))))))
 
 (defn html-text
   "The text of a hickory tree."
