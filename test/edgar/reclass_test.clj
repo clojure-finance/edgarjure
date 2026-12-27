@@ -432,6 +432,55 @@
                     (filter #(= "DLTT (Compustat)" (:line-item %))) first)]
       (is (= 450.0 (:val dltt)))
       (is (= :dltt-from-combined (:rule dltt)))))
+  (let [dltt (fn [rows]
+               (->> (reclass/apply-ruleset rows [] reclass/compustat-balance-ruleset)
+                    (filter #(= "DLTT (Compustat)" (:line-item %))) first
+                    ((juxt :val :rule))))
+        dlc (fn [rows]
+              (->> (reclass/apply-ruleset rows [] reclass/compustat-balance-ruleset)
+                   (filter #(= "DLC (Compustat)" (:line-item %))) first
+                   ((juxt :val :rule))))]
+    (testing "the combined-tag fallback adds the noncurrent lease liabilities"
+      (is (= [495.0 :dltt-from-combined]
+             (dltt [(irow "Long-Term Debt" 500.0 {:concept "LongTermDebt"})
+                    (irow "Current Portion of Long-Term Debt" 50.0 {:concept "LongTermDebtCurrent"})
+                    (irow "Finance Lease Liability (Non-Current)" 15.0)
+                    (irow "Operating Lease Liability (Non-Current)" 30.0)]))))
+    (testing "a combined tag without a current portion counts whole, on a classified balance sheet only"
+      (is (= [530.0 :dltt-combined-no-current]
+             (dltt [(irow "Long-Term Debt" 500.0 {:concept "LongTermDebt"})
+                    (irow "Operating Lease Liability (Non-Current)" 30.0)
+                    (irow "Current Liabilities" 900.0)])))
+      (is (= [nil nil]
+             (dltt [(irow "Long-Term Debt" 500.0 {:concept "LongTermDebt"})
+                    (irow "Operating Lease Liability (Non-Current)" 30.0)]))
+          "a REIT's LongTermDebt is its total debt"))
+    (testing "without a long-term debt line: the kinds of debt tagged one by one, and the leases"
+      (is (= [345.0 :dltt-components]
+             (dltt [(irow "Convertible Debt (Non-Current)" 200.0)
+                    (irow "Line of Credit (Non-Current)" 100.0)
+                    (irow "Operating Lease Liability (Non-Current)" 45.0)])))
+      (is (= [45.0 :dltt-components]
+             (dltt [(irow "Operating Lease Liability (Non-Current)" 45.0)]))
+          "no borrowings: the lease liabilities alone")
+      (is (= [nil nil] (dltt [(irow "Total Assets" 1000.0)])) "nothing to sum, no row"))
+    (testing "without a current debt line: notes, convertible debt and the current leases"
+      (is (= [37.0 :dlc-components]
+             (dlc [(irow "Notes Payable (Current)" 20.0)
+                   (irow "Convertible Debt (Current)" 5.0)
+                   (irow "Operating Lease Liability (Current)" 12.0)])))
+      (is (= [112.0 :dlc]
+             (dlc [(irow "Current Debt" 100.0 {:concept "DebtCurrent"})
+                   (irow "Notes Payable (Current)" 20.0)
+                   (irow "Operating Lease Liability (Current)" 12.0)]))
+          "never on top of a Current Debt line"))
+    (testing "the new operands are line items of the balance sheet"
+      (let [labels (set (map first fin/balance-sheet-concepts))]
+        (doseq [l ["Convertible Debt (Non-Current)" "Line of Credit (Non-Current)"
+                   "Senior Notes (Non-Current)" "Secured Debt (Non-Current)"
+                   "Loans Payable (Non-Current)" "Notes Payable (Current)"
+                   "Convertible Debt (Current)"]]
+          (is (contains? labels l) l)))))
   (testing "SEQ for a filer tagging only the including-NCI equity concept"
     ;; the chains label that concept "Total Equity"; the standardized-view
     ;; identities re-derive parent equity before the rules run

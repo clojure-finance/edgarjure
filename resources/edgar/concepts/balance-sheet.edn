@@ -69,6 +69,11 @@ components instead of the old first-match fallback."
               "CommercialPaper"
               "BankOverdrafts"
               "OtherShortTermBorrowings"]}
+  {:label "Notes Payable (Current)"
+   :concepts ["NotesPayableCurrent"]}
+  {:label "Convertible Debt (Current)"
+   :concepts ["ConvertibleDebtCurrent"
+              "ConvertibleNotesPayableCurrent"]}
   {:label "Finance Lease Liability (Current)"
    :concepts ["FinanceLeaseLiabilityCurrent"]}
   {:label "Capital Lease Obligation (Current)"
@@ -91,6 +96,17 @@ components instead of the old first-match fallback."
    :concepts ["OperatingLeaseLiabilityNoncurrent"]}
   {:label "Other Long-Term Debt"
    :concepts ["OtherLongTermDebt"]}
+  {:label "Convertible Debt (Non-Current)"
+   :concepts ["ConvertibleDebtNoncurrent"
+              "ConvertibleLongTermNotesPayable"]}
+  {:label "Line of Credit (Non-Current)"
+   :concepts ["LongTermLineOfCredit"]}
+  {:label "Senior Notes (Non-Current)"
+   :concepts ["SeniorLongTermNotes"]}
+  {:label "Secured Debt (Non-Current)"
+   :concepts ["SecuredLongTermDebt"]}
+  {:label "Loans Payable (Non-Current)"
+   :concepts ["LongTermLoansPayable"]}
   {:label "Non-Current Liabilities"
    :concepts ["LiabilitiesNoncurrent"]}
   {:label "Stockholders Equity"

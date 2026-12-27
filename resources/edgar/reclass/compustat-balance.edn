@@ -1,7 +1,7 @@
 {:ruleset :compustat
  :statement :balance
  :taxonomy "us-gaap"
- :version "2026-08-01"
+ :version "2026-12-27"
  :validation
  {:measured "2026-12-27"
   :tolerance 0.01
@@ -13,13 +13,13 @@
    "MIB (Compustat)" {:rate 0.61 :n 441 :no-value 154}
    "MIBN (Compustat)" {:rate 0.86 :n 1923 :no-value 258}
    "MIBT (Compustat)" {:rate 0.79 :n 2033 :no-value 266}
-   "DLC (Compustat)" {:rate 0.58 :n 4333 :no-value 1133}
-   "DLTT (Compustat)" {:rate 0.67 :n 4648 :no-value 1123}
+   "DLC (Compustat)" {:rate 0.70 :n 4333 :no-value 554}
+   "DLTT (Compustat)" {:rate 0.77 :n 4648 :no-value 572}
    "RECT (Compustat)" {:rate 0.53 :n 4967 :no-value 848}
    "PSTK (Compustat)" {:rate 0.44 :n 528 :no-value 241}
    "SEQ (Compustat)" {:rate 0.90 :n 5077 :no-value 241}
    "CEQ (Compustat)" {:rate 0.92 :n 5041 :no-value 214}
-   "TEQ (Compustat)" {:rate 0.90 :n 5079 :no-value 243}
+   "TEQ (Compustat)" {:rate 0.91 :n 5079 :no-value 243}
    "CHE (Compustat)" {:rate 0.72 :n 5067 :no-value 195}}}
  :notes "Reclassification rules approximating Compustat balance-sheet items.
 Each construction was verified empirically against licensed Compustat data
@@ -32,8 +32,7 @@ lease liabilities are also folded into current Compustat DLC/DLTT vintages
 (verified on AMZN/WMT FY2019+) - the OperatingLeaseLiability* operands
 self-gate by era since the tags only exist from 2019. Known residual gaps:
 SEQO/deferred-comp odds and ends in RE, multi-component short-term borrowings
-(fallback chains pick one concept), combined LongTermDebt filers (the
-:dltt-from-combined rule adds no lease liabilities), finance-arm filers with
+(fallback chains pick one concept), finance-arm filers with
 dimensional debt tagging (CAT), and ESOP-preferred netting (PG)."
  :rules
  [;; --- Retained earnings: Compustat RE includes accumulated OCI -------------
@@ -92,7 +91,7 @@ filers with a direct DebtCurrent row (which excludes leases and is handled
 below)."}
   {:id :dlc
    :target "DLC (Compustat)"
-   :match-rate {:rate 0.78 :n 2751}
+   :match-rate {:rate 0.78 :n 2750}
    :compustat "DLC = DD1 + NP"
    :formula [:+ "Current Debt" [:opt "Finance Lease Liability (Current)"]
              [:opt "Capital Lease Obligation (Current)"]
@@ -105,10 +104,26 @@ reach here via the standardized-view identity Current Debt = Current Portion
 of Long-Term Debt + Short-Term Borrowings (the lease-inclusive combined-tag
 case is caught by :dlc-cpltd-lease-included above)."}
 
+  {:id :dlc-components
+   :target "DLC (Compustat)"
+   :match-rate {:rate 0.85 :n 580}
+   :compustat "DLC"
+   :formula [:+ [:opt "Notes Payable (Current)"]
+             [:opt "Convertible Debt (Current)"]
+             [:opt "Finance Lease Liability (Current)"]
+             [:opt "Capital Lease Obligation (Current)"]
+             [:opt "Operating Lease Liability (Current)"]]
+   :guards [[:absent "Current Debt"]]
+   :notes "No current debt line of the usual tags: notes payable, the current
+part of convertible debt and the current lease liabilities. A company without
+borrowings has only the leases here, and Compustat DLC is then the current
+lease liabilities too. Never on top of a Current Debt line, which may hold
+the notes already."}
+
   ;; --- Long-term debt --------------------------------------------------------
   {:id :dltt-noncurrent
    :target "DLTT (Compustat)"
-   :match-rate {:rate 0.89 :n 2597}
+   :match-rate {:rate 0.89 :n 2596}
    :compustat "DLTT (incl. finance leases, net of discount)"
    :formula [:+ "Long-Term Debt" [:opt "Finance Lease Liability (Non-Current)"]
              [:opt "Capital Lease Obligation (Non-Current)"]
@@ -135,15 +150,53 @@ same way: removing them drops DLTT to 51% and DLC to 38%."}
 need adding in the post-ASC-842 era."}
   {:id :dltt-from-combined
    :target "DLTT (Compustat)"
-   :match-rate {:rate 0.09 :n 43}
+   :match-rate {:rate 0.51 :n 43}
    :compustat "DLTT"
-   :formula [:- "Long-Term Debt" "Current Portion of Long-Term Debt"]
-   :notes "Fallback when only the combined LongTermDebt tag exists: remove the
-current portion. Unlike the rules above, this one adds no finance or
-operating lease liabilities. The formula engine can express that ([:opt ..]
-and [:neg ..] operands), but the change has not been measured against the
-validation sample yet, so lease-heavy filers in this pattern remain
-understated."}
+   :formula [:- "Long-Term Debt" "Current Portion of Long-Term Debt"
+             [:opt [:neg "Finance Lease Liability (Non-Current)"]]
+             [:opt [:neg "Capital Lease Obligation (Non-Current)"]]
+             [:opt [:neg "Operating Lease Liability (Non-Current)"]]]
+   :notes "Fallback when the combined LongTermDebt tag stands beside a current
+portion: remove the current portion and add the noncurrent lease liabilities,
+as the rules above do. Until 2026-12-27 this rule added no leases and matched
+4 of 43 company-years of the validation sample; with them 22 of 43, and none
+moved away from a match."}
+  {:id :dltt-combined-no-current
+   :target "DLTT (Compustat)"
+   :match-rate {:rate 0.67 :n 166}
+   :compustat "DLTT"
+   :formula [:+ "Long-Term Debt"
+             [:opt "Finance Lease Liability (Non-Current)"]
+             [:opt "Capital Lease Obligation (Non-Current)"]
+             [:opt "Operating Lease Liability (Non-Current)"]]
+   :guards [[:present "Current Liabilities"]]
+   :notes "The combined LongTermDebt tag with no current portion tagged: the
+whole of it counts as long-term. Only on a classified balance sheet (a
+Current Liabilities line): on the unclassified balance sheets of REITs and
+other financial-format filers the tag is total debt, and 186 of 223
+REIT-years were wrong without the guard. Where the value is off, it is
+mostly a few percent too high: a current portion under another tag."}
+  {:id :dltt-components
+   :target "DLTT (Compustat)"
+   :match-rate {:rate 0.85 :n 386}
+   :compustat "DLTT"
+   :formula [:+ [:opt "Convertible Debt (Non-Current)"]
+             [:opt "Line of Credit (Non-Current)"]
+             [:opt "Senior Notes (Non-Current)"]
+             [:opt "Secured Debt (Non-Current)"]
+             [:opt "Loans Payable (Non-Current)"]
+             [:opt "Finance Lease Liability (Non-Current)"]
+             [:opt "Capital Lease Obligation (Non-Current)"]
+             [:opt "Operating Lease Liability (Non-Current)"]]
+   :guards [[:absent "Long-Term Debt"]]
+   :notes "No long-term debt line of any of the usual tags: the sum of the kinds
+of long-term debt the filer tags one by one (convertible debt, the long-term
+part of a credit line, senior notes, secured debt, loans payable) and of its
+noncurrent lease liabilities. A company without borrowings has only its
+leases here, and Compustat DLTT is then the lease liabilities too. With the
+leases alone the rule matched 68% of the company-years it applied to; where
+it was off, a convertible note or a credit line explained the gap in most
+cases, and with those 85%."}
 
   ;; --- Receivables -----------------------------------------------------------
   {:id :rect-total

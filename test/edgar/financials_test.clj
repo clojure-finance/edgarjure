@@ -1471,6 +1471,20 @@
             "Redeemable Noncontrolling Interest" "Redeemable Preferred Stock"]
            (:derived-from (by "Total Liabilities"))))
     (is (= 200 (:val (by "Non-Current Liabilities"))))
+    (testing "equity derived from L&E - Total Liabilities leaves the mezzanine items out too"
+      (let [v (fn [rows] (->> (f rows fin/balance-sheet-identities)
+                              (filter #(= "Stockholders Equity" (:line-item %))) first :val))]
+        (is (= 550 (v [(row "Total Liabilities and Equity" 1000)
+                       (row "Total Liabilities" 400)
+                       (row "Redeemable Noncontrolling Interest" 40)
+                       (row "Redeemable Preferred Stock" 10)])))
+        (is (= 520 (v [(row "Total Liabilities and Equity" 1000)
+                       (row "Total Liabilities" 400)
+                       (row "Noncontrolling Interest" 30)
+                       (row "Redeemable Noncontrolling Interest" 40)
+                       (row "Redeemable Preferred Stock" 10)])))
+        (is (= 600 (v [(row "Total Liabilities and Equity" 1000)
+                       (row "Total Liabilities" 400)])))))
     (testing "the mezzanine labels exist in the balance-sheet chains"
       (let [labels (set (map first fin/balance-sheet-concepts))]
         (is (contains? labels "Redeemable Noncontrolling Interest"))

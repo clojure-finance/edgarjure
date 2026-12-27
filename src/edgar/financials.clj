@@ -711,7 +711,8 @@
    strips the mezzanine (temporary equity) items — redeemable NCI and
    redeemable preferred stock sit inside Total Liabilities and Equity but
    are neither liabilities nor equity — and Non-Current Liabilities inherits
-   that."
+   that. Stockholders Equity derived as L&E − Total Liabilities strips them
+   the same way."
   [{:target "Total Assets" :formula [:= "Total Liabilities and Equity"]}
    {:target "Total Liabilities and Equity" :formula [:= "Total Assets"]}
    ;; SE+NCI fires first when NCI is tagged; otherwise Total Equity equals
@@ -726,8 +727,12 @@
    {:target "Total Liabilities" :formula [:- "Total Liabilities and Equity" "Stockholders Equity"
                                           [:opt "Redeemable Noncontrolling Interest"]
                                           [:opt "Redeemable Preferred Stock"]]}
-   {:target "Stockholders Equity" :formula [:- "Total Liabilities and Equity" "Total Liabilities" "Noncontrolling Interest"]}
-   {:target "Stockholders Equity" :formula [:- "Total Liabilities and Equity" "Total Liabilities"]}
+   {:target "Stockholders Equity" :formula [:- "Total Liabilities and Equity" "Total Liabilities" "Noncontrolling Interest"
+                                            [:opt "Redeemable Noncontrolling Interest"]
+                                            [:opt "Redeemable Preferred Stock"]]}
+   {:target "Stockholders Equity" :formula [:- "Total Liabilities and Equity" "Total Liabilities"
+                                            [:opt "Redeemable Noncontrolling Interest"]
+                                            [:opt "Redeemable Preferred Stock"]]}
    {:target "Non-Current Assets" :formula [:- "Total Assets" "Current Assets"]}
    {:target "Non-Current Liabilities" :formula [:- "Total Liabilities" "Current Liabilities"]}
    {:target "Working Capital" :formula [:- "Current Assets" "Current Liabilities"]}
