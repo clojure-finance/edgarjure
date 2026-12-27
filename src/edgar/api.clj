@@ -643,7 +643,9 @@
                  :compustat = standardized plus line items reclassified to
                  approximate Compustat definitions (\"COGS (Compustat)\",
                  \"XSGA (Compustat)\", \"OIADP (Compustat)\", ...; rows
-                 carry :method :reclassified) - see (e/reclass-rules :income);
+                 carry :method :reclassified and the :match-rate of their
+                 rule, which differs widely between items) - see
+                 (e/reclass-rules :income);
                  10-K values are the first-reported ones, not the latest
                  restatement
      :industry - :standard | :bank | :insurance | :reit. Auto-detected from the
@@ -791,8 +793,16 @@
   "Return the reclassification ruleset used by :view :compustat for a
    statement, as its full EDN map ({:ruleset :compustat :rules [...] ...}),
    or nil when the statement has no rules (:income and :balance have rules;
-   :cash-flow has none).
-   Example: (e/reclass-rules :balance)"
+   :cash-flow has none). Most rules have a :match-rate {:rate :n}: how often
+   the rule's value was within 1% of Compustat's, in the :n company-years of
+   a sample in which the rule applied. :validation describes the sample and
+   has the rate per item under :targets, where the company-years without a
+   value count too. Statement rows carry the :rate of their rule as
+   :match-rate.
+   Example:
+     (e/reclass-rules :balance)
+     (:targets (:validation (e/reclass-rules :income)))
+     ;=> {\"OIADP (Compustat)\" {:rate 0.29 :n 5079 :no-value 721} ...}"
   [statement]
   (reclass/ruleset-for statement))
 

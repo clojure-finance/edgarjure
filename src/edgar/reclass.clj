@@ -14,6 +14,9 @@
    them) and carry provenance:
      :method       :reclassified
      :rule         the rule :id that produced the row
+     :match-rate   how often this rule's value was within 1% of Compustat's
+                   on a sample of companies (the rule's :match-rate :rate;
+                   nil for a rule that was not measured)
      :derived-from labels of the operand line items actually used
    They keep the period fields (:unit :start :end :form) of their operands;
    per-fact metadata that no longer describes the row (:concept :label
@@ -25,8 +28,17 @@
       :target  \"COGS (Compustat)\"  ; emitted line-item label
       :formula [:- \"Cost of Revenue\" \"DP (Compustat)\"]
       :guards  [[:lt \"DP (Compustat)\" \"Cost of Revenue\"]]
+      :match-rate {:rate 0.5 :n 3431} ; measured, see below
       :compustat \"COGS\"            ; documentation only
       :notes   \"...\"}              ; documentation only
+
+   :match-rate is a measurement, not a setting: of the :n company-years of
+   the sample in which the rule gave the value and Compustat has one, the
+   share :rate within 1%. The ruleset's :validation describes the sample and
+   has, per target, the share of all company-years with a Compustat value
+   that some rule got right (:rate), their number (:n) and how many of them
+   had no value from any rule (:no-value). The rates differ widely between
+   rules, so look at them before relying on an item.
 
    Formula operators:
      [:= a]          - copy operand a
@@ -247,7 +259,7 @@
             ;; visible to later rules immediately, so e.g. :special-items
             ;; lands before :oiadp reads its [:opt ...] operand
             [acc' _ emitted?]
-            (reduce (fn [[rows by-li emitted?] {:keys [id target formula guards]}]
+            (reduce (fn [[rows by-li emitted?] {:keys [id target formula guards match-rate]}]
                       (if (contains? by-li target)
                         [rows by-li emitted?]
                         (if-let [{:keys [val used]}
@@ -258,6 +270,7 @@
                                                :val val
                                                :method :reclassified
                                                :rule id
+                                               :match-rate (:rate match-rate)
                                                :derived-from (vec used)))]
                             [(conj rows row) (assoc by-li target row) true])
                           [rows by-li emitted?])))

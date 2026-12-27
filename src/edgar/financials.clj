@@ -18,7 +18,9 @@
                       approximate Compustat definitions (D&A out of COGS,
                       R&D folded into XSGA, special items added back to
                       operating income, ...). Reclassified rows carry
-                      :method :reclassified, :rule and :derived-from.
+                      :method :reclassified, :rule, :match-rate (how
+                      often the rule was within 1% of Compustat on a
+                      sample of companies) and :derived-from.
                       Rules live in resources/edgar/reclass/ (edgar.reclass);
                       income statement and balance sheet (cash flow has no
                       rules). 10-K statements under this view keep each
@@ -985,7 +987,7 @@
   "Leading columns of long-format statement output; any other columns (the
    remaining companyfacts fields) follow alphabetically."
   [:line-item :start :end :val :val-q :val-ltm :duration-months :unit
-   :method :rule :derived-from :concept :form :filed])
+   :method :rule :match-rate :derived-from :concept :form :filed])
 
 (defn- order-long-columns [d]
   (let [present (set (ds/column-names d))
@@ -1238,8 +1240,9 @@
                  line; only the variant built from extension tags such as
                  AMZN's technology-and-content expense needs the FSDS cache)
                  - alongside the originals (rows carry
-                 :method :reclassified, :rule and :derived-from; see
-                 edgar.reclass and resources/edgar/reclass/)
+                 :method :reclassified, :rule, :match-rate and
+                 :derived-from; see edgar.reclass and
+                 resources/edgar/reclass/)
      :industry - :standard | :bank | :insurance | :reit. When omitted, auto-detected
                  from the company's SIC code (banks, insurers and REITs get
                  industry-specific chains). The :compustat reclassification

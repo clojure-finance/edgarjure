@@ -139,7 +139,13 @@
       (is (= :reclassified (:method cogs)))
       (is (= :cogs-ex-da (:rule cogs)))
       (is (= ["Cost of Revenue" "D&A"] (:derived-from cogs)))
-      (is (nil? (:concept cogs))))
+      (is (nil? (:concept cogs)))
+      (is (nil? (:match-rate cogs)) "a rule without a measured rate"))
+    (testing "the measured rate of the rule is on its rows"
+      (let [measured (assoc-in rules [:rules 0 :match-rate] {:rate 0.5 :n 3431})]
+        (is (= 0.5 (->> (reclass/apply-ruleset rows aux measured)
+                        (filter #(= "COGS (Compustat)" (:line-item %)))
+                        first :match-rate)))))
     (testing "original rows are preserved"
       (is (some #(= "Cost of Revenue" (:line-item %)) result)))
     (testing "aux rows are not emitted"
@@ -318,6 +324,32 @@
     (testing "rule ids are unique"
       (let [ids (map :id (:rules rs))]
         (is (= (count ids) (count (set ids))))))))
+
+(deftest match-rates-test
+  (doseq [rs [reclass/compustat-income-ruleset reclass/compustat-balance-ruleset]]
+    (testing "a measured rule has a share and the number of company-years behind it"
+      (is (< 15 (count (filter :match-rate (:rules rs)))))
+      (doseq [{:keys [id match-rate]} (:rules rs) :when match-rate]
+        (is (<= 0.0 (:rate match-rate) 1.0) (str id))
+        (is (pos-int? (:n match-rate)) (str id))))
+    (testing "the sample is described, with a rate per target"
+      (let [{:keys [measured firms targets sample] :as v} (:validation rs)]
+        (is (re-matches #"\d{4}-\d{2}-\d{2}" measured))
+        (is (pos-int? firms))
+        (is (string? sample))
+        (is (= 0.01 (:tolerance v)))
+        (is (seq targets))
+        (doseq [[target {:keys [rate n no-value]}] targets]
+          (is (contains? (set (map :target (:rules rs))) target))
+          (is (<= 0.0 rate 1.0))
+          (is (<= 0 no-value n))))))
+  (testing "rows of the built-in rules carry the rate of their rule"
+    (let [rows [(row "Stockholders Equity" 100.0)]
+          seq-row (->> (reclass/apply-ruleset rows [] reclass/compustat-balance-ruleset)
+                       (filter #(= "SEQ (Compustat)" (:line-item %))) first)
+          rule (first (filter #(= :seq (:id %)) (:rules reclass/compustat-balance-ruleset)))]
+      (is (= :seq (:rule seq-row)))
+      (is (= (:rate (:match-rate rule)) (:match-rate seq-row))))))
 
 (deftest ruleset-for-test
   (testing "income and balance have rulesets, cash flow does not"

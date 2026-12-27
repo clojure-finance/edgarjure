@@ -6,6 +6,7 @@ All notable changes to edgarjure are documented here.
 
 ### Added
 - `e/facts` and `e/panel` take `:start-date` and `:end-date`, and `e/facts` takes `:limit`. The dates bound the end of the period of a fact (`:end`), both days included, not the day it was filed: `(e/panel ["AAPL" "MSFT"] :concept "Assets" :start-date "2015-01-01")`. `:limit` keeps the first rows, which are the latest periods.
+- Every rule of `:view :compustat` says how often it is right. A rule in `(e/reclass-rules :income)` or `(e/reclass-rules :balance)` has `:match-rate {:rate 0.34 :n 4314}`: of the 4,314 firm-years of a sample in which the rule gave the value, 34% were within 1% of Compustat's. The rows of a statement carry the rate of their rule in a new column `:match-rate`, so that a value of `"OIADP (Compustat)"` (34%) no longer looks like one of `"SEQ (Compustat)"` (95%). `:validation` of the ruleset describes the sample (415 randomly drawn US firms, periods ending 2009 to 2026, a licensed Compustat extract, without FSDS) and has under `:targets` the rate of each item over all firm-years, those without a value included. Six of the 48 rules have no rate: those that need FSDS, and those that applied to no firm of the sample.
 
 ### Changed
 - `e/tables` reads more of a header and leaves out what is no data. On 109 filings of 2025 and 2026, 18,709 instead of 16,955 columns are numeric:
