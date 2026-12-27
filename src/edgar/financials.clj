@@ -963,6 +963,30 @@
                     (concat ext marker-rows))))
                doall))))))
 
+(defn- with-quarter-rows
+  "The operand rows plus a three-month row for each quarter that the filer
+   reports only year to date. A 10-Q's cash flow statement runs from the start
+   of the fiscal year, so its D&A has no row for the three months of the second
+   and third quarter, and the rules that need it gave nothing for those windows
+   of the income statement. The quarter is the year-to-date value less that of
+   the quarter before (quarter-values), filed when the longer one was."
+  [rows]
+  (let [window (juxt line-key :unit (comp str :start) (comp str :end))
+        reported (set (map window rows))
+        filed (reduce (fn [m r]
+                        (update m [(line-key r) (:unit r) (str (:end r))]
+                                #(let [f (str (:filed r))]
+                                   (if (and % (pos? (compare % f))) % f))))
+                      {} rows)]
+    (concat rows
+            (for [[[li unit] quarters] (quarter-values rows)
+                  [_ {:keys [val start end]}] quarters
+                  :let [start (str start) end (str end)]
+                  :when (not (reported [li unit start end]))]
+              {:line-item li :unit unit :start start :end end :val val
+               :form "10-Q" :concept nil :method :derived
+               :filed (filed [li unit end])}))))
+
 (defn- reclass-aux-fn
   "Return (fn [form] rows) supplying extra operand rows for reclassification,
    per the ruleset's :aux spec (both keys optional; built from the same facts
@@ -973,20 +997,23 @@
                                concepts, each labeled with its own concept
                                name (e.g. \"ExplorationExpense\"), for rules
                                that need a tag no statement chain exposes or
-                               a chain member other than the chain winner"
+                               a chain member other than the chain winner
+   For form \"10-Q\" the rows also have the single quarters of values reported
+   year to date (with-quarter-rows)."
   [facts-ds as-of ruleset]
   (let [{cf-items :cash-flow concepts :concepts} (:aux ruleset)
         wanted (set cf-items)
         concept-chains (mapv (fn [c] [c c]) concepts)]
     (when (or (seq cf-items) (seq concepts))
       (fn [form]
-        (concat
-         (when (seq cf-items)
-           (->> (build-statement-rows facts-ds cash-flow-concepts form :duration
-                                      as-of cash-flow-identities)
-                (filter #(wanted (:line-item %)))))
-         (when (seq concepts)
-           (build-statement-rows facts-ds concept-chains form :duration as-of nil)))))))
+        (cond-> (concat
+                 (when (seq cf-items)
+                   (->> (build-statement-rows facts-ds cash-flow-concepts form :duration
+                                              as-of cash-flow-identities)
+                        (filter #(wanted (:line-item %)))))
+                 (when (seq concepts)
+                   (build-statement-rows facts-ds concept-chains form :duration as-of nil)))
+          (= form "10-Q") with-quarter-rows)))))
 
 (def ^:private long-column-order
   "Leading columns of long-format statement output; any other columns (the

@@ -1366,6 +1366,34 @@
     (testing "the Q3 YTD row derives its quarter from the 10-Q YTD rows"
       (is (= 120.0 (:val-q (first (filter #(= "2023-06-30" (str (:end %))) rows))))))))
 
+(deftest compustat-10q-quarters-have-dp-test
+  ;; a 10-Q's cash flow statement is year to date, so the D&A of the second
+  ;; and third quarter exists only as a difference; without it the 3-month
+  ;; windows of the income statement had no DP, COGS, Gross Profit or OIBDP
+  (let [q (fn [concept start end v] (fact concept start end v "2023-08-01" :form "10-Q"))
+        facts (ds/->dataset
+               [(q "CostOfRevenue" "2023-01-01" "2023-03-31" 60.0)
+                (q "CostOfRevenue" "2023-04-01" "2023-06-30" 70.0)
+                (q "CostOfRevenue" "2023-01-01" "2023-06-30" 130.0)
+                (q "DepreciationDepletionAndAmortization" "2023-01-01" "2023-03-31" 10.0)
+                (q "DepreciationDepletionAndAmortization" "2023-01-01" "2023-06-30" 22.0)])]
+    (with-redefs [company/company-cik (fn [t] t)
+                  xbrl/get-facts-dataset (fn [_ & _] facts)]
+      (let [rows (ds/rows (fin/income-statement "X" :industry :standard :form "10-Q"
+                                                :view :compustat)
+                          {:nil-missing? true})
+            v (fn [li start end]
+                (:val (first (filter #(and (= li (:line-item %)) (= start (str (:start %)))
+                                           (= end (str (:end %))))
+                                     rows))))]
+        (testing "the second quarter alone: D&A is the difference of the two YTD values"
+          (is (= 12.0 (v "DP (Compustat)" "2023-04-01" "2023-06-30")))
+          (is (= 58.0 (v "COGS (Compustat)" "2023-04-01" "2023-06-30"))))
+        (testing "the windows the filer reports are as before"
+          (is (= 10.0 (v "DP (Compustat)" "2023-01-01" "2023-03-31")))
+          (is (= 22.0 (v "DP (Compustat)" "2023-01-01" "2023-06-30")))
+          (is (= 108.0 (v "COGS (Compustat)" "2023-01-01" "2023-06-30"))))))))
+
 (deftest ten-k-footnote-windows-not-reclassified-test
   ;; regression (PG live): 10-K quarterly-footnote rows were reclassified
   ;; with most operands missing, e.g. "OIADP (Compustat)" equal to plain
