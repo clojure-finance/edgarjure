@@ -44,20 +44,45 @@
 ;;; Plain text
 ;;; ---------------------------------------------------------------------------
 
+(def ^:private xml-start #"^\uFEFF?\s*<\?xml\b")
+
+(def ^:private html-tag
+  "A tag that HTML has and a plain-text filing with its SGML tags has not."
+  #"(?i)<(?:p|div|br|font|span|td|tr|b)(?:\s[^<>]*)?/?>")
+
 (defn html-content?
-  "True when the string looks like an HTML document: it has a doctype,
-   <html> or <body> tag. A bare <table> is not enough — pre-2001 SGML
-   plain-text filings mark their tables with <TABLE> too."
+  "True when the string looks like HTML: it has a doctype, <html> or <body>
+   tag, or, as a part of a page without them, several tags such as <p>, <div>
+   or <td>. A bare <table> is not enough — pre-2001 SGML plain-text filings
+   mark their tables with <TABLE> too — nor are a few <B> tags in such a
+   filing. XML, like that of forms 3, 4 and 5, is no HTML."
   [s]
-  (boolean (and s (re-find #"(?i)<(?:!DOCTYPE\s+html|html|body)\b" s))))
+  (boolean (and s
+                (or (re-find #"(?i)<(?:!DOCTYPE\s+html|html|body)\b" s)
+                    (and (not (re-find xml-start s))
+                         (= 5 (bounded-count 5 (re-seq html-tag s))))))))
 
 (defn plain-content?
   "True when the string is a plain-text filing: neither HTML, not even a part
    of a page without the <html> tag, nor XML like that of forms 3, 4 and 5."
   [s]
   (not (or (html-content? s)
-           (re-find #"^\uFEFF?\s*<\?xml\b" s)
-           (re-find #"(?i)<(?:p|div|br|font|span|td|tr|b)(?:\s[^<>]*)?/?>" s))))
+           (re-find xml-start s)
+           (re-find html-tag s))))
+
+(defn preformatted
+  "The plain text of an HTML page that is nothing but a plain-text filing in
+   <pre>, as some filers sent them in the 2000s, else nil: without the tags
+   of HTML, which may also mark a heading as bold, and with the characters
+   that its references (&amp;) stand for. The SGML tags of plain-text filings
+   stay."
+  [s]
+  (when (and (re-find #"(?i)<pre\b" s)
+             (not (re-find #"(?i)<(?:(?:p|div|font|span|td|tr)(?:\s[^<>]*)?/?>|table\s)" s)))
+    (-> s
+        (str/replace #"(?is)<head\b.*?</head>|<!--.*?-->" "")
+        (str/replace #"(?i)</?(?:html|body|pre|b|i|u|a|strong|em|br|hr|center)(?:\s[^<>]*)?/?>" "")
+        (org.jsoup.parser.Parser/unescapeEntities false))))
 
 (def ^:private sgml-tag
   "The tags of plain-text filings: pages, tables with their columns and

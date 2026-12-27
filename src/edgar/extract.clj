@@ -160,6 +160,22 @@
        "(?:[A-Z](?!(?-i:[a-z]))|(?<=[1789])(?:\\((?-i:[A-C])\\)|\\.(?-i:[A-C])(?=\\.)))?"
        "(?:\\.\\d{2})?"))
 
+(defn- letter-one-regex
+  "Source of the regex of an item number 1 typed as a letter, \"Item I.
+   Business\" or \"Item l. Business\", with space as the character class of
+   white space: only before the title of an Item 1, and \"and 2\" at most
+   between them."
+  [space]
+  (str "(?-i:[Il])(?=(?:" space "+(?:and|&)" space "+2)?" space "*[.:\\-–—]?" space "*"
+       "(?:description" space "+of" space "+)?(?:(?:the|our)" space "+)?"
+       "(?:business|financial" space "+statements|legal" space "+proceedings))"))
+
+(def ^:private item-word
+  "Source of the regex of the word before an item number, with what stands
+   between the two: \"Item \", \"Item\" right before the number, \"Item. \" and
+   \"Item No. \". %s is the character class of white space."
+  "item(?:\\.?%1$s+(?:no\\.?%1$s*)?|(?=\\d)")
+
 (defn- more-ids-regex
   "Source of the regex of the further ids of a combined heading, the
    \" and 2\" of \"Items 1 and 2. Business and Properties\", with space as the
@@ -178,14 +194,16 @@
    followed by a lower-case letter, so \"Item 1Business\" (adjacent spans)
    reads as item 1, not 1B. An all-caps title glued to the number
    (\"ITEM 1BUSINESS\") still yields a letter here; resolve-letter-suffix
-   sorts that out. The space before the number may be missing (\"Item7.\"). A
-   combined heading (\"Items 1 and 2. Business and Properties\") has the id of
-   its first item."
+   sorts that out. The space before the number may be missing (\"Item7.\"),
+   and \"Item. 1\" and \"Item No. 1\" are read too. An Item 1 may have a letter
+   for its number (\"Item I. Business\", see letter-one-regex). A combined
+   heading (\"Items 1 and 2. Business and Properties\") has the id of its first
+   item."
   (let [id (item-id-regex "[IVX]+\\s*[-\\s]\\s*")
         ;; or an \"and\" at the end, when the rest is in the next table cell
         more (str "(?:" (more-ids-regex "\\s") "|\\s*[.,]?\\s*(?:and|&)\\s*$)")]
-    (re-pattern (str "(?i)^\\s*item(?:\\s+|(?=\\d)|s\\s+(?=" id more "))"
-                     "(" id ")(?:" more ")?"
+    (re-pattern (str "(?i)^\\s*" (format item-word "\\s") "|s\\s+(?=" id more "))"
+                     "(" id "|" (letter-one-regex "\\s") ")(?:" more ")?"
                      "\\s*[.:\\-–—]?\\s*(.{0,160})"))))
 
 (def ^:private lettered-items
@@ -226,7 +244,7 @@
   [s]
   (let [t (str/trim (str s))
         t (if (>= (count t) 160) (str/replace t #"\s+\S*$" "") t)]
-    (str/replace t #"^[\s\-–—]+|\s+[\-–—]*$" "")))
+    (str/replace t #"^[\s\-–—|]+|\s+[\-–—|]*$" "")))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Hickory tree utilities
@@ -296,6 +314,26 @@
 
 (def ^:private heading-tags #{:h1 :h2 :h3 :h4 :h5 :h6 :p :div :span :td :th})
 
+(def ^:private inline-tags
+  "Tags of emphasis and links. A heading may be all there is in one, right in
+   a large element: \"...<br><b>Item 1. Business</b><br>...\"."
+  #{:b :strong :font :a :u :i :em})
+
+(def ^:private part-prefix
+  "A PART heading right before an item heading, in the same element: \"PART I,
+   Item 1. Business\". Group 1 is the part."
+  #"(?i)^\s*part\s+(I{1,3}|IV)\b[\s.,:;\-–—]*(?=item(?:s?\s|\.|\d))")
+
+(defn- item-start
+  "[text part] of a text that may begin with an item heading: the text without
+   a PART heading before the item (part, else nil), and with an \"I TEM\" that
+   an anchor or a line break splits in one word."
+  [s]
+  (let [[prefix part] (re-find part-prefix s)
+        s (cond-> s prefix (subs (count prefix)))]
+    [(str/replace s #"(?i)^(\s*)i\s+tem(?=s?\s|\.|\d)" "$1Item")
+     (some-> part str/upper-case)]))
+
 (defn- subtree-node-count
   "Number of nodes (elements and strings) a node contributes to the
    flattened document-order sequence — itself plus all descendants."
@@ -308,10 +346,12 @@
   "Canonical form of an item id, used both for ids captured from headings
    and for user-supplied ids: trimmed, separators before a digit collapsed
    to a dash, a letter without its parentheses or period, upper-cased
-   (\"i 1\" -> \"I-1\", \"1a\" -> \"1A\", \"1(A)\" and \"1.A\" -> \"1A\")."
+   (\"i 1\" -> \"I-1\", \"1a\" -> \"1A\", \"1(A)\" and \"1.A\" -> \"1A\"). A lone
+   \"I\" or \"l\" is a 1 typed as a letter."
   [s]
   (-> s
       str/trim
+      (str/replace #"^[Il]$" "1")
       (str/replace #"\s*[-\s]\s*(?=\d)" "-")
       (str/replace #"(?<=\d)[.(]([A-Za-z])\)?$" "$1")
       str/upper-case))
@@ -354,9 +394,21 @@
                    (map #(str/trim (str/replace (leading-text % 500) #"\s+" " ")))
                    (remove str/blank?))]
     (when (and (<= 1 (bounded-count 3 cells) 2)
-               (re-find item-pattern (first cells))
+               (re-find item-pattern (first (item-start (str/join " " cells))))
                (every? #(< (count %) 200) cells))
       cells)))
+
+(defn- split-row?
+  "True for a table row with the word \"Item\" in a cell of its own, before
+   the number in the next one."
+  [row]
+  (let [cells (->> (:content row)
+                   (filter #(#{:td :th} (:tag %)))
+                   (map #(str/trim (leading-text % 20)))
+                   (remove str/blank?))]
+    (boolean (and (second cells)
+                  (re-matches #"(?i)items?" (first cells))
+                  (re-find #"^\d" (second cells))))))
 
 (defn- mark-tables
   "Adds to each candidate heading :table, the index of the innermost table
@@ -392,13 +444,16 @@
 (defn- table-heading
   "Completes a heading that is a table of its own with the title in a second
    cell: the title is read from both cells together and the body starts after
-   the table. Other candidates are returned unchanged."
+   the table. Other candidates are returned unchanged, also when the second
+   cell goes on with the first sentences of the section."
   [{:keys [title table rank] :as candidate} flat-nodes]
   (let [node (when (and table (= 2 rank) (str/blank? title)) (nth flat-nodes table))
         cells (some-> node heading-cells)]
-    (if (= 2 (count cells))
+    (if (and (= 2 (count cells))
+             (not (and (< 120 (count (second cells)))
+                       (re-find #"\p{Ll}{2}[.;:]\s+\p{Lu}" (second cells)))))
       (assoc candidate
-             :title (clean-title (nth (re-find item-pattern (str/join " " cells)) 2))
+             :title (clean-title (nth (re-find item-pattern (first (item-start (str/join " " cells)))) 2))
              :body-start (+ table (subtree-node-count node)))
       candidate)))
 
@@ -431,7 +486,8 @@
   "Leaves out the item headings that do not begin a section. headings are
    maps with :item-id, :title and, from HTML, :rank (see mark-tables), in
    document order.
-   - A heading marked as continued, when the item has one that is not.
+   - A heading marked as continued (in its title, or :continued?), when the
+     item has one that is not.
    - The second and later of several headings of one item with no other item
      between them: page headers. Of different ranks, the highest counts.
      together? tells whether two of them are one heading found twice (nested
@@ -451,14 +507,15 @@
                    (and (items-map item-id) (not (own? h)) (seq (named title))))
         has (fn [pred] (set (map :item-id (filter pred headings))))
         titled (has #(or (own? %) (str/blank? (:title %))))
-        begun (has #(not (continued? (:title %))))
+        goes-on? #(or (:continued? %) (continued? (:title %)))
+        begun (has (complement goes-on?))
         [kept] (reduce (fn [[out current] {:keys [item-id title] :as h}]
                          (cond
                            (and (titled item-id) (foreign? h))
                            (if (contains? (named title) current)
                              [out current]
                              [(conj out (assoc h :item-id nil)) nil])
-                           (and (begun item-id) (continued? title)) [out current]
+                           (and (begun item-id) (goes-on? h)) [out current]
                            :else [(conj out h) item-id]))
                        [[] nil] headings)]
     (mapcat (fn [run]
@@ -689,13 +746,14 @@
                 body))))))
 
 (defn- within-sentence?
-  "True for a <span> with other text before it in the same paragraph, such as
-   the \"Item 1\" of \"see <span>Item 1</span>. Business\": a cross-reference,
-   not a heading. pieces are those of edgar.text/pieces. A bullet, a number or
-   a PART heading may stand before a heading."
+  "True for a <span>, or an element of emphasis such as <b>, with other text
+   before it in the same paragraph, such as the \"Item 1\" of \"see <span>Item
+   1</span>. Business\": a cross-reference, not a heading. pieces are those of
+   edgar.text/pieces. A bullet, a number or a PART heading may stand before a
+   heading."
   [pieces flat-nodes idx]
   (let [node (nth flat-nodes idx)]
-    (when (= :span (:tag node))
+    (when (or (= :span (:tag node)) (inline-tags (:tag node)))
       (when-let [i (first (filter #(nth pieces %) (range idx (+ idx (subtree-node-count node)))))]
         (when (< (first (nth pieces i)) 2)
           (loop [j (dec i), before ""]
@@ -726,6 +784,90 @@
       (recur (next nodes) (if (string? (first nodes)) (str out " " (text/node-text (first nodes))) out))
       (subs out 0 (min n (count out))))))
 
+(defn- blank-between?
+  "True when the nodes from start up to end have no text."
+  [flat-nodes start end]
+  (every? #(or (not (string? %)) (str/blank? (text/node-text %)))
+          (subvec flat-nodes start end)))
+
+(defn- listed-mention?
+  "True for what follows an item number at the start of a paragraph that
+   lists items in a sentence: \"Item 1A, “Risk Factors,” and Item 2,
+   “Properties,” includes information relating to ...\"."
+  [after-number]
+  (boolean (and (re-find #"^\s*," after-number)
+                (re-find #"(?i)\bitems?\s+\d" after-number)
+                (re-find #"(?:\s\p{Ll}{2,}){4}" after-number))))
+
+(defn- second-half?
+  "True for a heading right after one of another item whose title ends in
+   \"and\": the second half of \"Item 1. Description of Business and\" / \"Item
+   1A. Risk Factors\", one heading over two items. prev is the heading before
+   it."
+  [prev {:keys [item-id node-index]} flat-nodes]
+  (boolean (and prev
+                (:open? prev)
+                (not= item-id (:item-id prev))
+                (let [end (+ (:node-index prev) (subtree-node-count (nth flat-nodes (:node-index prev))))]
+                  (and (<= end node-index) (blank-between? flat-nodes end node-index))))))
+
+(def ^:private numbered-no
+  "The start of a heading that writes \"Item No. 1\"."
+  #"(?i)^\s*item\.?\s+no\b")
+
+(defn- own-title?
+  "True when title has the first word of the label of the item, of this year or
+   an earlier one."
+  [item-id title items-map]
+  (titled-as? {:title title} [(get items-map item-id) (earlier-labels item-id)]))
+
+(def ^:private business-title
+  #"(?i)(?:description\s+of\s+)?(?:(?:the|our)\s+)?business\.?")
+
+(defn- part-one-item
+  "The boundary of Item 1 in a filing that has no heading for it, or only an
+   entry in a list of items: it begins at the PART I heading, when the next
+   item after that is 1A, 1B or 2, no other PART heading stands between them
+   (as in a table of contents) and there are 1,500 characters of text. The
+   first such heading counts, since page headers may repeat it. The title is
+   \"Business\" when the filing says so there, else blank. part-headings are
+   {:node-index :part :text} of the PART headings in document order. nil when
+   there is none."
+  [boundaries part-headings flat-nodes]
+  (let [item-1 (first (filter #(= "1" (:item-id %)) boundaries))
+        size (fn [start end]
+               (reduce (fn [n i]
+                         (let [node (nth flat-nodes i)]
+                           (cond
+                             (<= 1500 n) (reduced n)
+                             (string? node) (+ n (count (str/trim node)))
+                             :else n)))
+                       0 (range start end)))
+        subtree-end #(+ % (subtree-node-count (nth flat-nodes %)))]
+    (when (or (nil? item-1) (zero? (:rank item-1 2)))
+      (some (fn [[{:keys [node-index part text]} later]]
+              (let [nxt (first (filter #(< node-index (:node-index %)) boundaries))
+                    start (subtree-end node-index)]
+                (when (and (= "I" part)
+                           nxt
+                           (#{"1A" "1B" "2"} (:item-id nxt))
+                           (or (nil? item-1) (< (:node-index item-1) node-index))
+                           (not-any? #(and (not= "I" (:part %)) (< (:node-index %) (:node-index nxt))) later)
+                           (<= 1500 (size start (:node-index nxt))))
+                  (let [own (second (re-find #"(?i)^\s*part\s+I\b[\s.,:;\-–—]*(\S.*)$" (str/replace text #"\s+" " ")))
+                        below (first (filter #(let [node (nth flat-nodes %)]
+                                                (and (string? node) (not (str/blank? (text/node-text node)))))
+                                             (range start (:node-index nxt))))
+                        below-title (some->> below (nth flat-nodes) text/node-text str/trim (re-matches business-title))]
+                    (cond
+                      (and own (re-matches business-title own))
+                      {:item-id "1" :title (clean-title own) :node-index node-index :body-start start :rank 2}
+                      below-title
+                      {:item-id "1" :title (clean-title below-title) :node-index node-index :body-start (inc below) :rank 2}
+                      :else
+                      {:item-id "1" :title "" :node-index node-index :body-start start :rank 2})))))
+            (map vector part-headings (rest (iterate rest part-headings)))))))
+
 (defn- find-item-boundaries
   "Returns a seq of {:item-id :title :node-index :body-start} sorted by
    :node-index. Page headers and headings with another item's title do not
@@ -742,6 +884,13 @@
    matching node is a large wrapper that contains the whole section, only
    the node itself is skipped.
 
+   A heading may also be an element of emphasis (<b>, <font>) that no other
+   heading is around, or a table row with \"Item\" and the number in two cells
+   (split-row?), and a PART heading may stand before it in the same element
+   (\"PART I, Item 1. Business\"). A paragraph that lists items in a sentence
+   is none (listed-mention?), and of one heading over two items the first
+   counts (second-half?).
+
    With :parts? true (10-Q), the most recent \"PART I\"/\"PART II\" heading
    is tracked and item ids are prefixed with it (\"I-2\", \"II-1A\"), so the
    Part I and Part II items that share a number both survive. :items-map
@@ -749,60 +898,107 @@
    headings; in a 10-K whose numbers are not the usual ones, :item-id is the
    usual one and :original-id that of the filing (see renumbering). With :pieces,
    the text pieces of the nodes, mentions of an item or part within a sentence
-   are left out (see within-sentence?)."
+   are left out (see within-sentence?). In a 10-K or 10-KSB without a heading
+   for Item 1, the item begins at the PART I heading (see part-one-item)."
   ([flat-nodes] (find-item-boundaries flat-nodes {}))
   ([flat-nodes {:keys [parts? items-map pieces]}]
-   (let [candidates
-         (:out
-          (reduce
-           (fn [{:keys [part] :as acc} [idx node]]
-             (if-not (and (map? node) (heading-tags (:tag node)))
-               acc
-               (let [text (str/trim (leading-text node 500))
-                     mention? (fn [] (and pieces (within-sentence? pieces flat-nodes idx)))
-                     part-m (when (and parts? (< (count text) 100))
-                              (when-let [m (re-find part-pattern text)]
-                                (when-not (mention?) m)))
-                     m (re-matcher item-pattern text)
-                     [id title] (when (.find m) (heading-id+title m items-map))
-                     found (when (and id (not part-m))
-                             {:item-id (cond-> (normalize-item-id id)
-                                         parts? (with-part part))
-                              :title (clean-title title)
-                              :node-index idx
-                              :body-start (if (< (count text) 200)
-                                            (+ idx (subtree-node-count node))
-                                            (inc idx))})]
-                 (cond
-                   part-m (assoc acc :part (str/upper-case (nth part-m 1)))
-                   (and found
-                        (not (cut-off-id? (peek (:out acc)) found flat-nodes))
-                        (not (mention?)))
-                   (update acc :out conj found)
-                   :else acc))))
-           {:part nil :out []}
-           (map-indexed vector flat-nodes)))
+   (let [{candidates :out part-headings :parts}
+         (reduce
+          (fn [{:keys [part out] :as acc} [idx node]]
+            (if-not (and (map? node)
+                         (or (heading-tags (:tag node)) (inline-tags (:tag node)) (= :tr (:tag node)))
+                         ;; most elements begin with other words: look at the first ones only
+                         (re-find #"(?i)^\s*(?:i\s*tem|part\s)" (leading-text node 6))
+                         (or (not= :tr (:tag node)) (split-row? node)))
+              acc
+              (let [whole (str/trim (leading-text node 500))
+                    [text prefix-part] (item-start whole)
+                    ;; only in a heading: a larger element has the heading in it
+                    [text prefix-part] (if (and prefix-part (<= 200 (count whole)))
+                                         [whole nil]
+                                         [text prefix-part])
+                    mention? (fn [] (and pieces (within-sentence? pieces flat-nodes idx)))
+                    part-m (when (and (not prefix-part) (< (count whole) 100))
+                             (when-let [m (re-find part-pattern whole)]
+                               (when-not (mention?) m)))
+                    m (re-matcher item-pattern text)
+                    [id title] (when (.find m) (heading-id+title m items-map))
+                    part (if (and parts? prefix-part) prefix-part part)
+                    ;; the title over line breaks in the source, where item-pattern stops
+                    after-number (when id
+                                   (str (peek (re-find item-pattern (str/replace text #"\s+" " ")))))
+                    item-id (when id
+                              (cond-> (normalize-item-id id)
+                                parts? (with-part part)))
+                    title (some-> title clean-title)
+                    found (when (and id
+                                     (not part-m)
+                                     ;; "Part II, Item 7.B.I." in a table of references, "Part I,
+                                     ;; Item 1 is continued on page 188."
+                                     (not (and prefix-part
+                                               (not (str/blank? title))
+                                               (not (own-title? item-id title (or items-map {})))))
+                                     ;; "Item No. 1" of the matters put to a vote
+                                     (not (and (re-find numbered-no text)
+                                               (not (own-title? item-id title (or items-map {}))))))
+                            {:item-id item-id
+                             :title title
+                             :continued? (continued? (subs after-number 0 (min 60 (count after-number))))
+                             :open? (boolean (re-find #"(?i)(?:\sand|&)\s*$" after-number))
+                             :prefixed? (some? prefix-part)
+                             :node-index idx
+                             :body-start (if (< (count text) 200)
+                                           (+ idx (subtree-node-count node))
+                                           (inc idx))})
+                    prev (peek out)]
+                (cond
+                  part-m (cond-> (update acc :parts conj {:node-index idx
+                                                          :part (str/upper-case (nth part-m 1))
+                                                          :text whole})
+                           parts? (assoc :part (str/upper-case (nth part-m 1))))
+                  (and found
+                       (not (cut-off-id? prev found flat-nodes))
+                       (not (listed-mention? after-number))
+                       (not (second-half? prev found flat-nodes))
+                       ;; an element of emphasis within a heading that is found already
+                       (not (and (inline-tags (:tag node))
+                                 prev
+                                 (= (:item-id prev) (:item-id found))
+                                 (blank-between? flat-nodes (:node-index prev) idx)))
+                       (not (mention?)))
+                  (-> acc (assoc :part part) (update :out conj found))
+                  :else acc))))
+          {:part nil :out [] :parts []}
+          (map-indexed vector flat-nodes))
          candidates (renumber (map #(assoc % :below (text-from flat-nodes (:node-index %) 250)) candidates)
                               items-map)
          {listed true headings false}
          (->> (mark-tables candidates flat-nodes)
               (map #(table-heading % flat-nodes))
               (group-by (comp zero? :rank)))
+         ;; one heading found twice: no text between the two, or only the PART heading
          no-text-between? (fn [a b]
-                            (every? #(or (not (string? %)) (str/blank? (text/node-text %)))
-                                    (subvec flat-nodes (:node-index a) (:node-index b))))
+                            (or (blank-between? flat-nodes (:node-index a) (:node-index b))
+                                (and (:prefixed? a)
+                                     (< (:node-index b)
+                                        (+ (:node-index a) (subtree-node-count (nth flat-nodes (:node-index a))))))))
          {ends true starts false}
          (group-by (comp nil? :item-id)
                    (tidy-headings headings (or items-map {}) no-text-between?))
          {best true others false} (group-by #(= 2 (:rank %)) starts)
          starts (concat (drop-strays best (or items-map {}))
-                        others)]
-     ;; keep last occurrence of each item-id (body heading, not TOC)
-     (->> (concat listed (sort-by (juxt :rank :node-index) starts))
-          (reduce (fn [acc x] (assoc acc (:item-id x) x)) {})
-          vals
-          (concat ends)
-          (sort-by :node-index)))))
+                        others)
+         ;; keep last occurrence of each item-id (body heading, not TOC)
+         boundaries (->> (concat listed (sort-by (juxt :rank :node-index) starts))
+                         (reduce (fn [acc x] (assoc acc (:item-id x) x)) {})
+                         vals
+                         (concat ends)
+                         (sort-by :node-index))
+         part-one (when (and (not parts?) (contains? items-map "1") (contains? items-map "2"))
+                    (part-one-item boundaries part-headings flat-nodes))]
+     (if part-one
+       (sort-by :node-index (conj (remove #(= "1" (:item-id %)) boundaries) part-one))
+       boundaries))))
 
 (defn- prose-positions
   "The positions in the flat node sequence of the text pieces in table rows
@@ -944,7 +1140,7 @@
    item is at pos in s, after a PART heading perhaps; else nil."
   [s pos item-id items-map]
   (let [bare #(str/replace % #"^[IVX]+-" "")
-        pos (+ pos (count (re-find #"(?i)^\s*part\s+[IVX]+\s*\n\s*(?=item(?:\b|\d))" (subs s pos))))
+        pos (+ pos (count (re-find #"(?i)^\s*part\s+[IVX]+\b[\s.,:;\-–—]*(?=item(?:\b|\d))" (subs s pos))))
         m (re-matcher item-pattern (subs s pos))]
     (when (.find m)
       (let [[id title] (heading-id+title m items-map)]
@@ -1289,8 +1485,8 @@
    \"Item 7 of this Form 10-K under the heading ...\" are not headings."
   (let [id (item-id-regex "[IVX]+[ \\t]*-[ \\t]*")
         more (more-ids-regex "[ \\t]")]
-    (re-pattern (str "(?im)^[ \\t]*ITEM(?:[ \\t]+|(?=\\d)|S[ \\t]+(?=" id more "))"
-                     "((?>" id "))(?:" more ")?+"
+    (re-pattern (str "(?im)^[ \\t]*" (format item-word "[ \\t]") "|S[ \\t]+(?=" id more "))"
+                     "((?>" id "|" (letter-one-regex "[ \\t]") "))(?:" more ")?+"
                      "[ \\t]*+[.:\\-–—]?+[ \\t]*+(?!(?-i:[a-z]))([^\\r\\n]{0,200})$"))))
 
 (def ^:private text-part-pattern
@@ -1304,7 +1500,7 @@
    the mark of the next part of an enumeration (\"Item 1. Business, (b)\")."
   (re-pattern (str "(?i)(?:[,;(\\[]"
                    "|(?:[,;]|\\b(?:and|or|in|to|of|under))\\s+\\((?:[a-z]|[ivx]+|\\d{1,2})\\)"
-                   "|\\b(?:and|or|see|in|to|of|the|under|with|also|by|from|for|at|this|per)"
+                   "|\\b(?:and|or|see|in|to|of|the|under|with|within|into|also|by|from|for|at|this|per)"
                    "|\\b(?:and|or|see|in|to|of|under|with|by|from)\\s+part\\s+[IVX]+\\s*[-–—]*"
                    "|(?<![\\w.!?)\"“”'’`])[\"“'‘`]+)$")))
 
@@ -1439,10 +1635,15 @@
                    (some->> parts
                             (take-while #(< (first %) pos))
                             last second))
-         matches (for [{:keys [id title start end]} (heading-matches text items-map)]
-                   {:item-id (cond-> (normalize-item-id id)
-                               parts? (with-part (part-at start)))
-                    :title (str/replace title #"^[\s\-–—]+|\s+[\-–—]*$" "")
+         matches (for [{:keys [id title start end]} (heading-matches text items-map)
+                       :let [item-id (cond-> (normalize-item-id id)
+                                       parts? (with-part (part-at start)))
+                             title (str/replace title #"^[\s\-–—]+|\s+[\-–—]*$" "")]
+                       ;; "Item No. 1" of the matters put to a vote
+                       :when (or (not (re-find numbered-no (subs text start end)))
+                                 (own-title? item-id title (or items-map {})))]
+                   {:item-id item-id
+                    :title title
                     :start start
                     :end end})
          matches (renumber (map (fn [{:keys [start] :as h}]
@@ -1631,6 +1832,10 @@
    that, the items have their usual ids (\"7\"), and :original-id is the number in
    the filing (\"6\").
 
+   A 10-K without a heading for Item 1, which goes from \"PART I\" straight to
+   the text, has the item from there to Item 1A; its :title is blank unless the
+   filing writes \"Business\" there.
+
    10-Q item ids carry their part: \"I-1\" ... \"I-4\", \"II-1\" ... \"II-6\"
    (\"I-2\" is MD&A, \"II-1A\" Risk Factors). User-supplied ids are
    normalized, so \"i 2\" and \"ii-1a\" work too.
@@ -1651,6 +1856,8 @@
                      (set (map normalize-item-id items))
                      (set (keys items-map)))
         html (filing/filing-html filing)
+        ;; a plain-text filing in <pre> goes the way of plain text
+        html (or (some-> html text/preformatted) html)
         found (cond
                 (str/blank? html) {}
 

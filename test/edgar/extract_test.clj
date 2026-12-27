@@ -829,6 +829,112 @@
                                          (subs (html-items shifted-items) 12))
                                     "10-K") "1"))))))
 
+(deftest item-one-spellings-test
+  (let [rest-of "<p>Widgets.</p><p>Item 1A. Risk Factors</p><p>Rain.</p>"
+        item-1 (fn [heading] (get (items-of (html heading rest-of)) "1"))]
+    (testing "a letter for the number, a period after \"Item\", \"Item No.\""
+      (is (= ["Business." "Widgets."] (item-1 "<p>Item I. Business.</p>")))
+      (is (= ["BUSINESS" "Widgets."] (item-1 "<p>ITEM l. BUSINESS</p>")))
+      (is (= ["BUSINESS AND PROPERTIES" "Widgets."] (item-1 "<p>ITEM I and 2. BUSINESS AND PROPERTIES</p>")))
+      (is (= ["Business" "Widgets."] (item-1 "<p>Item. 1 Business</p>")))
+      (is (= ["Description of Business" "Widgets."] (item-1 "<p>Item No. 1 Description of Business</p>"))))
+    (testing "only before the title of an Item 1"
+      (is (nil? (item-1 "<p>Item I of this report is short.</p>"))))
+    (testing "plain text"
+      (is (= {"1" ["BUSINESS" "Widgets."] "2" ["PROPERTIES" "One plant."]}
+             (items-of "ITEM I. BUSINESS\n\nWidgets.\n\nITEM 2. PROPERTIES\n\nOne plant.\n")))
+      (is (= {"1" ["Business" "Widgets."] "1A" ["Risk Factors" "Rain."]}
+             (items-of "Item No. 1 Business\n\nWidgets.\n\nItem No. 1A - Risk Factors\n\nRain.\n"))))))
+
+(deftest part-before-the-heading-test
+  (let [rest-of "<p>Widgets.</p><p>Item 1A. Risk Factors</p><p>Rain.</p>"]
+    (testing "Dow 2008, Union Bankshares 2008, Cellco 2003: PART I in the element of the heading"
+      (doseq [heading ["<div><font><a name=\"i1\">PART I, Item 1. Business</a>.</font></div>"
+                       "<p><b>Part I&#150;Item 1 Business</b></p>"
+                       "<table><tr><td><b><font>PART I<br> Item 1. </font><i><font>Business</font></i></b></td></tr></table>"
+                       "<table><tr><td><b>Part&#160;I.&#160;Item&#160;1.</b></td><td><b>Business</b></td></tr></table>"]]
+        (is (= "Widgets." (second (get (items-of (html heading rest-of)) "1"))) heading)))
+    (testing "a sentence about the part is no heading (Entergy 2008)"
+      (is (= #{"1A"} (ids-of (html "<p>Part I, Item 1 is continued on page 188.</p>" rest-of)))))
+    (testing "in a 10-Q the part counts"
+      (is (= {"I-1" ["Financial Statements" "Balance sheets."] "II-1" ["Legal Proceedings" "None."]}
+             (items-of (html "<p>PART I - Item 1. Financial Statements</p><p>Balance sheets.</p>"
+                             "<p>PART II. Item 1. Legal Proceedings</p><p>None.</p>")
+                       :form "10-Q"))))))
+
+(deftest headings-in-other-elements-test
+  (let [rest-of "<p>Widgets.</p><p>Item 1A. Risk Factors</p><p>Rain.</p>"]
+    (testing "NVE 2008: the heading is bold text after a line break in a large element"
+      (is (= {"1" ["BUSINESS." "In General\nWidgets."] "1A" ["RISK FACTORS." "Rain."]}
+             (items-of (html "<div>We make forward-looking statements, see Item 1A of this Report.<br><br>"
+                             "<b><a name=\"i1\">ITEM 1. BUSINESS.</a></b><br><b>In General</b><br>Widgets.<br><br>"
+                             "<b>ITEM 1A. RISK FACTORS.</b><br>Rain.</div>")))))
+    (testing "but not within a sentence"
+      (is (= ["Business" "Widgets, as said in Item 1A of this report."]
+             (get (items-of (html "<p>Item 1. Business</p><p>Widgets, as said in <b>Item 1A</b> of this report.</p>"
+                                  "<p>Item 1A. Risk Factors</p><p>Rain.</p>"))
+                  "1"))))
+    (testing "New York Community 2009: \"Item\" and the number in two cells"
+      (is (= ["BUSINESS" "Widgets."]
+             (get (items-of (html "<table><tr><td><b>ITEM</b></td><td><b>1. BUSINESS </b></td></tr></table>" rest-of)) "1"))))
+    (testing "FactSet 2004: an anchor and a line break within the word"
+      (is (= ["BUSINESS" "Widgets."]
+             (get (items-of (html "<p><b>I\n<a name=\"tx\"></a>TEM 1. BUSINESS </b></p>" rest-of)) "1"))))))
+
+(deftest continued-page-headers-test
+  (testing "ADM 2008: a page header with \"(Continued)\" on the next line of the source begins no section"
+    (let [header (fn [title] (str "<div><table><tr><td><div><font>Item\n 1.</font></div></td>"
+                                  "<td><div><font>" title "</font></div></td></tr></table></div>"))]
+      (is (= ["BUSINESS" "Widgets.\n\nItem 1A, “Risk Factors,” and Item 2, “Properties,” have information relating to the foreign operations.\n\nItem 1. BUSINESS (Continued)\n\nMore widgets."]
+             (get (items-of (html (header "BUSINESS") "<p>Widgets.</p>"
+                                  "<div>Item 1A,\n“Risk Factors,” and Item 2, “Properties,” have information relating to the foreign operations.</div>"
+                                  (header "BUSINESS\n (Continued)") "<p>More widgets.</p>"
+                                  "<p>Item 1A. Risk Factors</p><p>Rain.</p>"))
+                  "1"))))))
+
+(deftest one-heading-over-two-items-test
+  (testing "Walter Energy 2008: the section is that of the first item"
+    (is (= {"1" "Coal.\n\nRain." "2" "Mines."}
+           (update-vals (items-of (html "<p>Item 1. Description of Business and</p><p>Item 1A. Risk Factors</p>"
+                                        "<p>Coal.</p><p>Rain.</p><p>Item 2. Properties</p><p>Mines.</p>"))
+                        second)))))
+
+(deftest item-one-without-a-heading-test
+  (let [toc (str "<table><tr><td>PART I</td></tr><tr><td>Item 1. Business</td><td>3</td></tr>"
+                 "<tr><td>Item 1A. Risk Factors</td><td>9</td></tr><tr><td>Item 2. Properties</td><td>12</td></tr>"
+                 "<tr><td>PART II</td></tr><tr><td>Item 5. Market</td><td>14</td></tr></table>")
+        business (str/join (repeat 40 "<p>We make widgets of many kinds and sell them everywhere.</p>"))
+        rest-of "<p>Item 1A. Risk Factors</p><p>Rain.</p><p>Item 2. Properties</p><p>One plant.</p>"
+        item-1 (fn [doc & opts] (get (apply items-of doc opts) "1"))]
+    (testing "Thoratec 2008: PART I and \"BUSINESS\", no item number"
+      (let [[title text] (item-1 (html toc "<p>PART I</p><p>BUSINESS</p>" business rest-of))]
+        (is (= "BUSINESS" title))
+        (is (str/starts-with? text "We make widgets"))
+        (is (str/ends-with? text "everywhere."))))
+    (testing "Numerex 2008: in one line"
+      (is (= "BUSINESS" (first (item-1 (html toc "<p>PART I. BUSINESS</p>" business rest-of))))))
+    (testing "Forrester 2008: PART I alone; the title is blank"
+      (let [[title text] (item-1 (html toc "<p>PART I</p><p>General</p>" business rest-of) :remove-tables? true)]
+        (is (= "" title))
+        (is (str/starts-with? text "General\n\nWe make widgets"))))
+    (testing "not when Item 1 has a heading, or when little text follows"
+      (is (= ["Business" "Widgets."]
+             (item-1 (html toc "<p>PART I</p>" business "<p>Item 1. Business</p><p>Widgets.</p>" rest-of))))
+      (is (str/starts-with? (second (item-1 (html toc "<p>PART I</p><p>Note.</p>" rest-of))) "3\nItem 1A.")))))
+
+(deftest html-without-an-html-tag-test
+  (testing "G-III 2008: a page that begins with a <div> is HTML"
+    (is (= {"1" ["Business" "Widgets."] "2" ["Properties" "One plant."]}
+           (items-of "<div><p><font>Item 1. Business</font></p><p>Widgets.</p></div>\n<p>Item 2. Properties</p><p>One plant.</p>"))))
+  (testing "a real table makes it HTML"
+    (is (nil? (text/preformatted "<html><body><pre>ITEM 1. BUSINESS</pre><table border=\"1\"><tr><td>1</td></tr></table></body></html>")))
+    (is (some? (text/preformatted "<html><body><pre>ITEM 1. BUSINESS\n<TABLE>\n<S> <C>\nSales 10\n</TABLE>\n</pre></body></html>"))))
+  (testing "AMREP 2008: plain text in <pre> is read as plain text"
+    (let [items (sections-of (str "<HTML>\n<HEAD>\n<TITLE>10-K</TITLE>\n</HEAD>\n<BODY>\n<PRE>\n\n<b>ITEM 1. BUSINESS</b>\n\n"
+                                  "Widgets &amp; more.\n\nITEM 2. PROPERTIES\n\nOne plant.\n</PRE>\n</BODY>\n</HTML>\n") "10-K")]
+      (is (= {"1" "Widgets & more." "2" "One plant."} (update-vals items :text)))
+      (is (every? #(= :plain-text-regex (:method %)) (vals items))))))
+
 (deftest enumerated-mentions-plain-text-test
   (testing "Curtiss-Wright 1998: \"(a) Item 1. Business, (b)\" above the line"
     (let [items (sections-of (str "ITEM 7. MANAGEMENT'S DISCUSSION AND ANALYSIS\n\nSee the annual report.\n\n"

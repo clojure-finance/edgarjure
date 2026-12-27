@@ -5,6 +5,19 @@ All notable changes to edgarjure are documented here.
 ## [Unreleased]
 
 ### Fixed
+- Item 1 of a 10-K is found in more filings. Of 45 10-Ks of 2004 to 2010 in which `e/items` had no Item 1, or only its entry in the table of contents, 37 have it now. In 1,350 random 10-Ks of 1996 to 2010, 94 items are found that were missing, and in 2,638 plain-text filings another 30; no item is lost. The cases:
+  - A letter for the number: `Item I. Business`, `ITEM l. BUSINESS` (11 of the 45; common in plain-text filings).
+  - `Item. 1 Business` and `Item No. 1 Business`.
+  - The part in the same line or cell: `PART I, Item 1. Business`, `Part I–Item 1 Business`.
+  - A heading that is only bold text after a line break (`<br><b>ITEM 1. BUSINESS.</b><br>`), without an element of its own around it.
+  - `Item` and the number in two table cells, and a heading with an anchor inside the word (`I<a name="..."></a>TEM 1.`).
+  - No heading for Item 1 at all, only `PART I`, then `BUSINESS` or the text itself: the item begins at the PART I heading when Item 1A, 1B or 2 follows. The title is `"Business"` when the filing says so, else `""`.
+  - A page header `Item 1. BUSINESS (Continued)` whose `(Continued)` is on the next line of the source was taken for the heading, so that the item had only its last page.
+  - A paragraph that begins with a list of items (`Item 1A, “Risk Factors,” and Item 2, “Properties,” includes ...`) is no heading.
+  - One heading over two items, `Item 1. Description of Business and` / `Item 1A. Risk Factors`: the section is under the first item, as for `Items 1 and 2.` Before, Item 1 was empty.
+  - In plain-text filings, a line that ends in `within` or `into` does not let the `Item 7 ...` on the next line count as a heading.
+- A page without the `<html>` and `<body>` tags is read as HTML when it has HTML tags. Before, `e/items` and `e/tables` took it for plain text and found nothing (5 of the 45 filings above).
+- A plain-text filing wrapped in `<html><pre>`, as some filers sent them in the 2000s, is read as plain text by `e/items`. Before, it had no items.
 - Reloading `edgar.core` (`(require 'edgar.core :reload)`, or a reload from the editor) keeps the identity, the disk cache setting and the in-memory caches. Before, the identity was gone and the disk cache was off without a word. The registry of `e/unmapped-concepts` survives a reload of `edgar.financials` in the same way.
 
 ## [0.5.12] — 2026-12-26

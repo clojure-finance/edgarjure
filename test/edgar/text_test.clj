@@ -155,6 +155,10 @@
   (testing "SGML plain-text filings carry <TABLE> tags but are not HTML"
     (is (not (text/html-content? "<TABLE>\n<CAPTION>\nITEM 1. BUSINESS"))))
   (is (not (text/html-content? "ITEM 1. Business")))
+  (testing "a part of a page, without the <html> tag"
+    (is (text/html-content? "<div><p>Item 1.</p><p>Business</p><p>Widgets.</p><p>More.</p></div>"))
+    (is (not (text/html-content? "ITEM 1. BUSINESS\n<B>Widgets</B>\n<PAGE>\n")))
+    (is (not (text/html-content? "<?xml version=\"1.0\"?><doc><p/><p/><p/><p/><p/><p/></doc>"))))
   (is (not (text/html-content? nil))))
 
 (deftest plain-text-test
