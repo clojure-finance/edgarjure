@@ -1686,3 +1686,66 @@ Operating income improved year over year.")
                                  "MANAGEMENT'S DISCUSSION AND ANALYSIS\n\n" prose
                                  "\n\nItem 2.  Properties\n\nOne plant.\n"))]
         (is (str/includes? (:text ((extract/extract-items {:form "10-K"}) "1")) prose))))))
+
+(deftest contents-links-test
+  ;; Honeywell 2026, Morgan Stanley 2026: sections under titles of the filing's
+  ;; own, in its own order; the items are named in a table of contents whose
+  ;; entries link to the sections, and in an index at the end
+  (let [toc (str "<table>"
+                 "<tr><td><a href=\"#s1\">1</a></td><td><a href=\"#s1\">About the Company</a></td></tr>"
+                 "<tr><td><a href=\"#s2\">30</a></td><td><a href=\"#s2\">Risk Factors</a></td></tr>"
+                 "<tr><td><a href=\"#s3\">40</a></td><td><a href=\"#s3\">Unresolved Staff Comments</a></td></tr>"
+                 "<tr><td><a href=\"#s4\">40</a></td><td><a href=\"#s4\">Properties</a></td></tr>"
+                 "<tr><td><a href=\"#s5\">41</a></td><td><a href=\"#s5\">Legal Proceedings</a></td></tr>"
+                 "<tr><td><a href=\"#s6\">90</a></td><td><a href=\"#s6\">Signatures</a></td></tr>"
+                 "</table>")
+        index (str "<table><tr><td>Item 1A.</td><td>Risk Factors</td><td>30</td></tr>"
+                   "<tr><td>Item 1B.</td><td>Unresolved Staff Comments</td><td>40</td></tr>"
+                   "<tr><td>Item 2.</td><td>Properties</td><td>40</td></tr>"
+                   "<tr><td>Item 3.</td><td>Legal Proceedings</td><td>41</td></tr></table>")
+        body (str "<div id=\"s1\"><p>ABOUT THE COMPANY</p><p>We make widgets.</p></div>"
+                  "<div id=\"s2\"><p><a href=\"#toc\">TABLE OF CONTENTS</a></p><p>RISK FACTORS</p>"
+                  "<p>It may rain. See the section titled <a href=\"#s5\">Legal Proceedings</a>.</p></div>"
+                  "<div id=\"s3\"><p>UNRESOLVED STAFF COMMENTS</p><p>None.</p></div>"
+                  "<div id=\"s4\"><p>PROPERTIES</p><p>One plant in Ohio.</p></div>"
+                  "<div id=\"s5\"><p>LEGAL PROCEEDINGS</p><p>We are party to two lawsuits.</p></div>"
+                  "<div id=\"s6\"><p>SIGNATURES</p><p>/s/ Chief Executive Officer</p></div>")
+        doc (html toc body index)]
+    (testing "an item begins where its entry of the contents links to, up to the next item"
+      (is (= {"1A" ["Risk Factors" "It may rain. See the section titled Legal Proceedings."]
+              "1B" ["Unresolved Staff Comments" "None."]
+              "2" ["Properties" "One plant in Ohio."]
+              "3" ["Legal Proceedings" "We are party to two lawsuits."]}
+             (items-of doc))))
+    (testing "such an item says how it was found"
+      (with-redefs [edgar.filing/filing-html (fn [_] doc)]
+        (is (= :contents-links (:method ((extract/extract-items {:form "10-K"}) "1A"))))))
+    (testing "two links are no table of contents"
+      (is (= ["30" "40"]
+             (map second (vals (items-of (html (str "<table>"
+                                                    "<tr><td><a href=\"#s2\">Risk Factors</a></td></tr>"
+                                                    "<tr><td><a href=\"#s4\">Properties</a></td></tr></table>")
+                                               (str/replace body "<a href=\"#s5\">Legal Proceedings</a>" "Legal Proceedings")
+                                               (str "<table><tr><td>Item 1A.</td><td>Risk Factors</td><td>30</td></tr>"
+                                                    "<tr><td>Item 2.</td><td>Properties</td><td>40</td></tr></table>"))))))))
+    (testing "not in a 10-Q, whose items have other titles"
+      (is (not-any? #(= "None." (second %)) (vals (items-of doc :form "10-Q")))))))
+
+(deftest contents-links-leave-headings-alone-test
+  (let [toc (str "<table>"
+                 "<tr><td><a href=\"#i1\">Item 1.</a></td><td><a href=\"#i1\">Business</a></td></tr>"
+                 "<tr><td><a href=\"#wrong\">Item 1B.</a></td><td><a href=\"#i1b\">Unresolved Staff Comments</a></td></tr>"
+                 "<tr><td><a href=\"#i2\">Item 2.</a></td><td><a href=\"#i2\">Properties</a></td></tr>"
+                 "<tr><td><a href=\"#i3\">Item 3.</a></td><td><a href=\"#i3\">Legal Proceedings</a></td></tr>"
+                 "</table>")
+        doc (html toc
+                  "<p id=\"i1\">Item 1. Business</p><p>We make widgets.</p>"
+                  "<p><span id=\"i1b\">Item 1B. Unresolved Staff Comments</span></p><p>None.</p>"
+                  "<p id=\"i2\">Item 2. Properties</p><p>One plant.</p>"
+                  "<p id=\"i3\">Item 3. Legal Proceedings</p><p>None.</p>"
+                  "<p id=\"wrong\">Note 7. Other</p><p>" (str/join " " (repeat 80 "Figures and more figures.")) "</p>")]
+    (testing "a short item under its own heading stays as it is, whatever the links say"
+      (is (= {"1" ["Business" "We make widgets."]
+              "1B" ["Unresolved Staff Comments" "None."]
+              "2" ["Properties" "One plant."]}
+             (select-keys (items-of doc) ["1" "1B" "2"]))))))

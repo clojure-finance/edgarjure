@@ -1653,6 +1653,105 @@
                                  :spans (vec (map-indexed #(span entry %1 %2) ranges))}]))
                 entries))))))
 
+;;; Links of the table of contents
+;;;
+;;; A filing in an order of its own (Honeywell, Morgan Stanley) has no item
+;;; headings in its body: the table of contents, or an index, names the
+;;; sections, by the titles of the items or with their numbers beside them, and
+;;; each entry is a link to its section. Where the headings and the pages of an
+;;; index give nothing for an item, such a link says where it begins.
+
+(def ^:private contents-stop
+  "Entries of a table of contents that are no items, and after the last item."
+  #"(?i)signatures?|(?:exhibit|exhibits) index|index (?:to|of) exhibits|.*cross[- ]reference.*")
+
+(def ^:private numbered-entry
+  #"(?i)items?\s+(\d{1,2})\s*\(?([A-C])?\)?(?:[.:\s\-–—]+(.*))?")
+
+(defn- entry-item
+  "[item-id title] of the item that the text of a link names: the title of an
+   item alone (\"Risk Factors\"; Item 1 only as \"Business\"), or its number with
+   or without the title (\"Item 1A. Risk Factors\"). nil for other texts."
+  [text items-map]
+  (when (< 3 (count text) 170)
+    (if-let [[_ number letter title] (re-matches numbered-entry text)]
+      (let [id (str number (some-> letter str/upper-case))]
+        (when (items-map id)
+          [id (if (str/blank? title) (items-map id) (clean-title title))]))
+      (when-not (re-matches contents-stop text)
+        (when-let [id (titled-item text)]
+          (when (and (items-map id)
+                     (not (re-find #"\d\s*$" text))
+                     (or (not= "1" id) (re-matches business-title text)))
+            [id text]))))))
+
+(defn- contents-links
+  "The links that point forward to a place of the document itself, as {:text
+   :target :item-id :title}: :target is the position of the element with the
+   id (or the anchor with the name) of the link, :item-id and :title are those
+   of entry-item, or missing."
+  [flat-nodes items-map]
+  (let [anchors (persistent!
+                 (reduce-kv (fn [m i node]
+                              (let [{:keys [id name]} (when (map? node) (:attrs node))]
+                                (cond-> m
+                                  (and id (not (get m id))) (assoc! id i)
+                                  (and name (= :a (:tag node)) (not (get m name))) (assoc! name i))))
+                            (transient {}) flat-nodes))]
+    (vec (keep-indexed
+          (fn [i node]
+            (when (and (map? node) (= :a (:tag node)))
+              (when-let [[_ id] (re-matches #"#(.+)" (str (get-in node [:attrs :href])))]
+                (when-let [target (get anchors id)]
+                  (when (< i target)
+                    (let [text (str/trim (str/replace (leading-text node 200) #"\s+" " "))
+                          [item-id title] (entry-item text items-map)]
+                      (cond-> {:text text :target target}
+                        item-id (assoc :item-id item-id :title title))))))))
+          flat-nodes))))
+
+(defn- link-sections
+  "Item id -> {:title :span} for the items of a 10-K that links of the table
+   of contents lead to, the span being [start end] positions in pieces. An item
+   begins where its first link points to, and ends where another item or a
+   closing entry of the contents (contents-stop) begins, or at ends, the
+   positions of the headings found in the body. {} unless the links name three
+   items: a single one may be a reference in the text."
+  [flat-nodes items-map ends]
+  (let [links (contents-links flat-nodes items-map)
+        ;; the first link of an item, one with its title before one with the
+        ;; number alone: of the two links of a row, "ITEM 1B." has been seen
+        ;; to lead elsewhere
+        numbered? #(re-matches #"(?i)items?\s+\d{1,2}\s*\(?[A-C]?\)?[.:\s]*" (:text %))
+        entries (reduce (fn [m {:keys [item-id] :as link}]
+                          (cond-> m (and item-id (not (m item-id))) (assoc item-id link)))
+                        {} (concat (remove numbered? links) (filter numbered? links)))
+        stops (keep (fn [{:keys [text target item-id]}]
+                      (when (or item-id (re-matches contents-stop text)) [target item-id]))
+                    links)]
+    (if (< (count entries) 3)
+      {}
+      (into {}
+            (map (fn [[item-id {:keys [title target]}]]
+                   (let [end (reduce min (count flat-nodes)
+                                     (concat (keep (fn [[t id]] (when (and (< target t) (not= id item-id)) t)) stops)
+                                             (filter #(< target %) ends)))]
+                     [item-id {:title title :span [target end]}])))
+            entries))))
+
+(defn- without-title
+  "The text of a section without the title it begins with, and without what
+   many filings have above it: the link back to the table of contents and the
+   heading of the part."
+  [text title]
+  (let [words (str/split (str/trim title) #"\s+")
+        m (re-matcher (re-pattern (str "(?i)^\\s*(?:(?:table\\s+of\\s+contents|index|part\\s+[IV]+)\\s+)*" (str/join "\\s+" (map #(java.util.regex.Pattern/quote %) words))
+                                       "[\\s.:]*"))
+                      text)]
+    (if (and (seq words) (.find m))
+      (subs text (.end m))
+      (str/replace text #"(?i)^\s*(?:(?:table\s+of\s+contents|index|part\s+[IV]+)\s*(?:\n|$))+" ""))))
+
 (defn- quicklinks-start
   "The position of the list of links that some filing software sets at the end
    of a document under \"QuickLinks\": it repeats the headings, items included.
@@ -1677,7 +1776,10 @@
    A PART heading after the last item of a part is left out.
    Items that only a cross-reference index names have the text of the pages it
    gives, with :method :cross-reference-index, :pages and the :index-entry
-   itself (see index-sections).
+   itself (see index-sections). A 10-K item that is still missing, or has under
+   500 characters under a heading that is not at the place its link of the
+   table of contents points to, is the section of that link, with :method
+   :contents-links (see link-sections).
    opts are passed to find-item-boundaries (:parts? for 10-Q); with
    :remove-tables? true, text in tables is left out (see blank-tables), and so
    are items that only a table of contents names."
@@ -1696,30 +1798,55 @@
          pieces (cond-> all-pieces
                   remove-tables? (blank-tables flat all-boundaries))
          all-count (count all-boundaries)
-         indexed (index-sections flat all-pieces found (or (:items-map opts) {}))]
-     (into (into {}
-                 (for [[item-id {:keys [title original-id entry pages spans]}] indexed
-                       :when (target-ids item-id)]
-                   [item-id (cond-> {:title title
-                                     :text (str/join "\n\n" (map (fn [[start end]] (text/join-pieces (subvec pieces start end))) spans))
-                                     :method :cross-reference-index
-                                     :pages pages
-                                     :index-entry entry}
-                              original-id (assoc :original-id original-id))]))
-           (keep-indexed
-            (fn [i {:keys [item-id original-id] :as boundary}]
-              (when (and (target-ids item-id) (not (indexed item-id)))
-                (let [next-idx (when (< (inc i) all-count)
-                                 (:node-index (nth all-boundaries (inc i))))
-                      end-idx (or next-idx (count flat))
-                      items-map (or (:items-map opts) {})
-                      [title body] (finish-heading pieces all-pieces boundary end-idx items-map)
-                      text (cond-> (text/join-pieces body) next-idx trim-part-heading)]
-                  [item-id (merge {:title title :text text :method :html-heading-boundaries}
-                                  (when original-id {:original-id original-id})
-                                  (when (str/blank? title)
-                                    (later-title text item-id (or original-id item-id) items-map)))])))
-            all-boundaries)))))
+         items-map (or (:items-map opts) {})
+         indexed (index-sections flat all-pieces found items-map)
+         items (into (into {}
+                           (for [[item-id {:keys [title original-id entry pages spans]}] indexed
+                                 :when (target-ids item-id)]
+                             [item-id (cond-> {:title title
+                                               :text (str/join "\n\n" (map (fn [[start end]] (text/join-pieces (subvec pieces start end))) spans))
+                                               :method :cross-reference-index
+                                               :pages pages
+                                               :index-entry entry}
+                                        original-id (assoc :original-id original-id))]))
+                     (keep-indexed
+                      (fn [i {:keys [item-id original-id] :as boundary}]
+                        (when (and (target-ids item-id) (not (indexed item-id)))
+                          (let [next-idx (when (< (inc i) all-count)
+                                           (:node-index (nth all-boundaries (inc i))))
+                                end-idx (or next-idx (count flat))
+                                [title body] (finish-heading pieces all-pieces boundary end-idx items-map)
+                                text (cond-> (text/join-pieces body) next-idx trim-part-heading)]
+                            [item-id (merge {:title title :text text :method :html-heading-boundaries}
+                                            (when original-id {:original-id original-id})
+                                            (when (str/blank? title)
+                                              (later-title text item-id (or original-id item-id) items-map)))])))
+                      all-boundaries))
+         ;; the items that are missing, or have next to no text
+         short? (fn [item-id]
+                  (and (target-ids item-id)
+                       (not (indexed item-id))
+                       (< (count (:text (items item-id))) 500)))
+         linked (when (and (mda? items-map "7") (some short? (keys items-map)))
+                  (link-sections flat items-map
+                                 (keep #(when (pos? (long (:rank %))) (:node-index %)) found)))
+         heading (into {} (map (juxt :item-id :node-index)) found)]
+     (into items
+           (for [[item-id {:keys [title span]}] linked
+                 :when (short? item-id)
+                 :let [[start end] span
+                       end (min (long end) (long text-end))
+                       at (heading item-id)]
+                 ;; not when the heading found is that of this very section,
+                 ;; around the place the link points to (the anchor may be
+                 ;; inside the heading): then the item is as short as it reads
+                 :when (and (< (long start) end)
+                            (not (and at (<= (- (long start) 100) (long at) end))))
+                 :let [section (text/join-pieces (subvec pieces start end))]
+                 :when (not (re-find #"(?i)^\s*(?:table\s+of\s+contents\s+)?(?:part\s+[IV]+\W+)?i\s*tems?\b" section))
+                 :let [text (without-title section title)]
+                 :when (not (str/blank? text))]
+             [item-id {:title title :text text :method :contents-links}])))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Plain-text item boundary detection (pre-2000 filings)
@@ -2143,6 +2270,15 @@
    of the index. Its sections begin and end with a page where no heading of an
    item is found. When the pages are those of another document, such as the
    annual report in an exhibit, :text is the entry of the index.
+
+   A 10-K in an order of its own (Honeywell, Morgan Stanley) has its sections
+   under titles and in places that the form does not know, and names them in a
+   table of contents or an index whose entries are links. An item for which
+   the headings and the pages give nothing, or only its entry in such a list,
+   is the section that a link with the title of the item (\"Risk Factors\") or
+   its number leads to, up to where the next item begins, with :method
+   :contents-links. A section of the filing's own that follows it, and that no
+   entry names as an item, is part of it.
 
    An item whose text is elsewhere, for the most part at least, has
    :refers-to, which is :annual-report (\"incorporated by reference to pages 18
