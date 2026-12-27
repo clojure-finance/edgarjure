@@ -176,3 +176,46 @@
           (is (= :edgar.company/unknown-ticker (:type bad))))
         (is (= :ok (:status (first (get result "GOOD"))))
             "the healthy ticker is unaffected")))))
+
+;;; ---------------------------------------------------------------------------
+;;; download-batch! parallelism
+;;; ---------------------------------------------------------------------------
+
+(deftest download-batch-parallelism-test
+  (testing "as many tickers at a time as :parallelism says, also beyond the number of processors"
+    (let [n 48
+          all-running (java.util.concurrent.CountDownLatch. n)
+          result (with-redefs [download/download-filings!
+                               (fn [ticker & _]
+                                 (.countDown all-running)
+                                 ;; false when the others never start
+                                 [{:status (if (.await all-running 10 java.util.concurrent.TimeUnit/SECONDS) :ok :error)
+                                   :path ticker}])]
+                   (download/download-batch! (map #(str "T" %) (range n)) "/data" :parallelism n))]
+      (is (= n (count result)))
+      (is (every? #(= [{:status :ok :path (key %)}] (val %)) result))))
+  (testing "never more than :parallelism, and a slow ticker does not hold up the ones after it"
+    (let [running (atom 0)
+          most (atom 0)
+          last-started (java.util.concurrent.CountDownLatch. 1)
+          result (with-redefs [download/download-filings!
+                               (fn [ticker & _]
+                                 (swap! most max (swap! running inc))
+                                 (let [status (cond
+                                                (= "LAST" ticker) (do (.countDown last-started) :ok)
+                                                ;; waits until the last ticker has started
+                                                (= "SLOW" ticker) (if (.await last-started 10 java.util.concurrent.TimeUnit/SECONDS) :ok :error)
+                                                :else (do (Thread/sleep 5) :ok))]
+                                   (swap! running dec)
+                                   [{:status status :path ticker}]))]
+                   (download/download-batch! ["SLOW" "A" "B" "C" "D" "E" "LAST"] "/data" :parallelism 2))]
+      (is (= 2 @most))
+      (is (= #{"SLOW" "A" "B" "C" "D" "E" "LAST"} (set (keys result))))
+      (is (every? #(= :ok (:status (first (val %)))) result))))
+  (testing "no tickers"
+    (is (= {} (download/download-batch! [] "/data"))))
+  (testing "the calls see the dynamic bindings of the caller"
+    (binding [core/*read-timeout-ms* 1234]
+      (is (= {"A" [1234]}
+             (with-redefs [download/download-filings! (fn [& _] [core/*read-timeout-ms*])]
+               (download/download-batch! ["A"] "/data")))))))

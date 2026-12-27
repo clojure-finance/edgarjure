@@ -100,10 +100,33 @@
 ;;; Batch downloader — multiple tickers (secedgar analog)
 ;;; ---------------------------------------------------------------------------
 
+(defn- run-bounded
+  "(f x) for each x of xs on at most n threads at a time, as a vector in the
+   order of xs. A thread takes the next x as soon as it is done with one. The
+   calls see the dynamic bindings of the caller. When a call throws, or the
+   caller is interrupted, the calls still running are interrupted and the
+   exception is thrown here."
+  [n f xs]
+  (let [xs (vec xs)
+        pool (java.util.concurrent.Executors/newFixedThreadPool (max 1 (min (long n) (count xs))))
+        call (bound-fn* f)]
+    (try
+      (let [tasks (mapv (fn [x] (.submit pool ^Callable (fn [] (call x)))) xs)]
+        (mapv (fn [^java.util.concurrent.Future task]
+                (try
+                  (.get task)
+                  (catch java.util.concurrent.ExecutionException e
+                    (throw (or (.getCause e) e)))))
+              tasks))
+      (finally
+        (.shutdownNow pool)))))
+
 (defn download-batch!
   "Download filings for a seq of tickers/CIKs to a directory.
    Options same as download-filings! plus:
-     :parallelism - number of concurrent downloads (default 4)
+     :parallelism - number of tickers whose filings are downloaded at the same
+                    time (default 4). The requests of all of them together
+                    stay within the SEC's rate limit.
    Returns a map of {ticker -> [result-maps]}"
   [tickers dir & {:keys [form limit start-date end-date parallelism download-all? skip-existing?]
                   :or {parallelism 4 download-all? false skip-existing? false} :as opts}]
@@ -116,10 +139,8 @@
                                            :start-date start-date
                                            :end-date end-date
                                            :download-all? download-all?
-                                           :skip-existing? skip-existing?)])
-        partitions (partition-all parallelism tickers)]
-    (into {}
-          (mapcat #(pmap download-one %) partitions))))
+                                           :skip-existing? skip-existing?)])]
+    (into {} (run-bounded parallelism download-one tickers))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Index downloader — download raw quarterly full-index files

@@ -11,6 +11,7 @@ All notable changes to edgarjure are documented here.
   - Cells that hold only a zero-width space, as the filings of one filing agent do, are empty. Before, such a row was the header, and the columns were named `"​"`, `"​_1"`, `"​_2"`.
   - In a table that begins with an empty column, rows of text are data. Before, they were all taken for header lines, and a list of exhibits with its descriptions was no table at all.
   - A list set as a table, bullets or the marks of notes (`(1)`, `*`) with their texts, is no table.
+- `download-batch!` downloads `:parallelism` tickers at the same time, whatever the number, and starts the next ticker as soon as one is done. Before, no more than the number of processors plus two ran at a time, and each group of `:parallelism` tickers waited for its slowest one.
 
 ### Fixed
 - Item 1 of a 10-K is found in more filings. Of 45 10-Ks of 2004 to 2010 in which `e/items` had no Item 1, or only its entry in the table of contents, 37 have it now. In 1,350 random 10-Ks of 1996 to 2010, 94 items are found that were missing, and in 2,638 plain-text filings another 30; no item is lost. The cases:
