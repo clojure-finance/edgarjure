@@ -410,7 +410,9 @@
    filtered out.
    Column names come from the first substantive row, with sub-header rows
    (period dates, years, units) folded in; duplicates are suffixed _1, _2, etc.
-   A header that the table repeats further down is left out there.
+   A header that the table repeats further down is left out there. A table
+   that begins with its data (an amount in its first row, \"$1,507\") has no
+   header: the columns are \"col_0\", \"col_1\", and the row is data.
    Colspan/rowspan grids are collapsed to one column per sub-column (all-blank
    columns dropped); \"$\"/\"%\"/\")\" cells are merged into their number.
    Numeric columns: commas, currency and % stripped, parentheses → negative,

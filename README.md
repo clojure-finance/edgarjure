@@ -668,7 +668,7 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (391 tests, 2361 assertions, no network)
+# Run offline unit tests (401 tests, 2464 assertions, no network)
 clj -M:test
 
 # Run live integration tests (37 tests, 189 assertions; manual only, requires network)
