@@ -133,11 +133,12 @@
    Paragraphs and other block elements are separated by a blank line, <br>
    and table rows by a line break, table cells by a space. Scripts, styles
    and comments are left out. A plain-text filing keeps its lines, without
-   the SGML tags."
+   the SGML tags. The page headers of the filing are left out (see
+   edgar.text/running-headers and plain-headers)."
   [filing]
   (when-let [html (filing-html filing)]
     (if (text/plain-content? html)
-      (text/plain-text html)
+      (text/plain-text (text/without-plain-headers html))
       (text/html-text (text/parse-html html)))))
 
 (defn filing-document

@@ -337,7 +337,9 @@
   "Fetch the primary document of a filing as plain text (markup stripped;
    scripts, styles and comments dropped). Paragraphs are separated by a
    blank line, table rows by a line break and table cells by a space. A
-   plain-text filing keeps its own lines, without the SGML tags."
+   plain-text filing keeps its own lines, without the SGML tags. The page
+   headers and footers that the filing repeats at its page breaks are left
+   out, and so are its links to the table of contents; page numbers stay."
   [filing-map]
   (schema/validate! schema/FilingMapArgs {:filing-map filing-map})
   (filing/filing-text filing-map))
@@ -347,7 +349,8 @@
    Returns a map of item-id → {:title \"...\" :text \"...\" :method ...}.
    The :text of an HTML filing is laid out like that of e/text; plain-text
    filings keep their own lines, without the SGML tags and the page
-   numbers. A paragraph that runs over a page is in one piece.
+   numbers. A paragraph that runs over a page is in one piece, and the page
+   headers of the filing are left out.
    In a filing without item headings, whose index gives the pages of each
    item, an item has the text of those pages, :method :cross-reference-index,
    :pages and :index-entry (see edgar.extract/extract-items). In a 10-K in

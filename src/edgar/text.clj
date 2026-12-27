@@ -204,13 +204,6 @@
                        (recur (inc i) (if (seq moved) (flush out moved) (conj out (nth lines i))) [] (boolean (seq moved))))
           :else (recur (inc i) (conj out (nth lines i)) moved false))))))
 
-(defn plain-body
-  "A part of a plain-text filing as text: without its SGML tags and page
-   numbers, with the paragraphs that run over a page in one piece (see
-   plain-pages)."
-  [s]
-  (-> s plain-pages plain-text str/trim))
-
 ;;; ---------------------------------------------------------------------------
 ;;; Breaks between texts: 0 none, 1 space, 2 line break, 3 blank line
 ;;; ---------------------------------------------------------------------------
@@ -428,6 +421,20 @@
 ;;; Text of a tree
 ;;; ---------------------------------------------------------------------------
 
+(defn- page-break-before
+  "The kind of page break that an element is or begins with, or nil: a rule
+   (:hr), a <page> tag (:page) or a style (:style)."
+  [{:keys [tag attrs]}]
+  (cond
+    (= :hr tag) :hr
+    (= :page tag) :page
+    (some->> (:style attrs) (re-find #"(?i)(?:page-)?break-before\s*:\s*(?:always|page)")) :style))
+
+(defn- page-break-after?
+  "True for an element with a page break behind it, by its style."
+  [{:keys [attrs]}]
+  (boolean (some->> (:style attrs) (re-find #"(?i)(?:page-)?break-after\s*:\s*(?:always|page)"))))
+
 (defn pieces
   "The text of a hickory tree in pieces: a vector with one entry per node, in
    document order (each node before its content). The entry of a string is
@@ -442,6 +449,7 @@
         last-char (volatile! nil)
         last-mark (volatile! nil)
         opening (volatile! nil)     ; the last text, if it begins a paragraph or cell
+        page (volatile! nil)        ; the kind of page break since the last text
         ;; Inside a short cell, and before the first text of any cell without
         ;; a table, a break is only a space: the row stays in one line.
         raise (fn [level {:keys [cell cell-start]}]
@@ -456,7 +464,8 @@
                                        (some-> @opening (list-mark? c))))
                             1
                             @pending)]
-                (.add out [break text])
+                (.add out (cond-> [break text] @page (with-meta {:page-break @page})))
+                (vreset! page nil)
                 (vreset! opening (when (or (< 1 break) (zero? @texts) (= @texts cell-start)) text))
                 (vreset! pending (if trailing-space? 1 0))
                 (vreset! brs 0)
@@ -509,7 +518,9 @@
                                 (= :table tag) (assoc :pre? false)
                                 (#{:sup :sub} tag) (assoc :mark node))]
                       (when break (raise break ctx))
+                      (when-let [kind (page-break-before node)] (vreset! page kind))
                       (run! #(walk % ctx) content)
+                      (when (page-break-after? node) (vreset! page :style))
                       (when break (raise break ctx)))))))]
       (walk tree {}))
     (separate-fractions (vec out))))
@@ -543,18 +554,25 @@
 
 (defn- page-number?
   "True for a paragraph that is a page number (\"21\", \"F-3\", \"- 21 -\",
-   \"Page 21\") or a page footer that ends in one (\"Apple Inc. | 2026 Form
+   \"Page 21\", \"21 of 30\") or a page footer that ends in one (\"Apple Inc. | 2026 Form
    10-K | 25\")."
   [p]
-  (boolean (or (re-matches #"(?i)(?:page\s*)?[-–—\s]*(?:[A-Z]{1,3}\s?[-–—]\s?)?\d{1,3}[-–—\s]*" p)
+  (boolean (or (re-matches #"(?i)(?:page\s*)?[-–—\s]*(?:[A-Z]{1,3}\s?[-–—]\s?)?\d{1,3}(?:\s+of\s+\d{1,3})?[-–—\s]*" p)
                (re-find #"(?i)(?:\||\bpage)\s*(?:[A-Z]{1,3}-)?\d{1,3}$" p)
                (re-find #"(?i)^\d{1,3}\s.*\bform 10-[KQ]\b|\bform 10-[KQ]\b.*\s\d{1,3}$" p))))
 
+(def ^:private dropped
+  "Stands for a page header that is left out, until the paragraphs around it
+   are put together."
+  "\uE002")
+
 (defn- page-mark?
   "True for a paragraph that shows a page break: a page number, a page footer
-   that ends in one (see page-number?) or a link to the contents."
+   that ends in one (see page-number?), a link to the contents or a page
+   header that is left out."
   [p]
   (boolean (or (page-number? p)
+               (= dropped p)
                (re-find #"(?i)\btable of contents\b" p))))
 
 (defn- stops-short?
@@ -652,6 +670,12 @@
 ;;; next to a page number too, and can be repeated ("Net sales" for every
 ;;; segment), so a header is what is repeated at the page breaks and hardly
 ;;; anywhere else.
+;;;
+;;; The same rule serves both kinds of filing. Its units are the paragraphs of
+;;; an HTML filing or the lines of a plain-text one that are not blank. A page
+;;; break shows as a mark, a unit of its own (a page number, a link to the
+;;; contents, a <PAGE> line), or as a break before a unit (a page break of the
+;;; HTML: a style, a <page> element, a rule).
 ;;; ---------------------------------------------------------------------------
 
 (def ^:private header-length
@@ -674,91 +698,224 @@
              (not (contents-link? p)))
     (-> p (str/replace #"^\d+|\d+$" "0") (str/replace #"\s+" " "))))
 
-(defn- at-page-break
-  "The positions of the paragraphs at a page break: a page number or a link
-   to the contents, and the headers (keys, see header-key) in a row before
-   and behind it."
-  [paragraphs headers]
-  (let [mark? (fn [p] (and (<= (count p) (long header-length))
-                           (or (page-number? p) (contents-link? p))))
-        part? (fn [i] (when-let [p (get paragraphs i)]
-                        (or (mark? p) (some-> (header-key p) headers))))]
+(defn- header-rows
+  "The positions of the units at the page breaks, of n units: the marks, and
+   the headers in a row before and behind a mark or a break. mark?, break?
+   (a page break before the unit) and header? take a position."
+  [n mark? break? header?]
+  (let [part? (fn [i] (and (< -1 (long i) (long n)) (or (mark? i) (header? i))))
+        before (fn [i] (take-while part? (iterate dec (dec (long i)))))
+        from (fn [i] (take-while part? (iterate inc i)))]
     (into #{}
           (mapcat (fn [i]
-                    (when (mark? (nth paragraphs i))
-                      (concat [i]
-                              (take-while part? (iterate dec (dec (long i))))
-                              (take-while part? (iterate inc (inc (long i))))))))
-          (range (count paragraphs)))))
+                    (concat (when (mark? i) (concat [i] (before i) (from (inc (long i)))))
+                            (when (break? i) (concat (before i) (from i))))))
+          (range n))))
 
-(defn- pieces-text
-  "The text of consecutive pieces as it stands in the document."
-  [ps]
-  (let [sb (StringBuilder.)]
-    (doseq [[break ^String text] ps :when text]
-      (when (< 1 (long break))
-        (while (and (pos? (.length sb))
-                    (Character/isWhitespace (.charAt sb (dec (.length sb)))))
-          (.setLength sb (dec (.length sb)))))
-      (when (pos? (.length sb))
-        (.append sb ^String (separators break)))
-      (.append sb text))
-    (str/trim (str sb))))
-
-(defn running-headers
-  "The page headers and footers of a document, given all its pieces: the
-   keys (see header-key) of the paragraphs that stand at a page break four
-   times out of five, and at three page breaks or more: at one page break in
-   twenty when the document has more than sixty, unless the header ends in
-   \"(continued)\". Without that, a title that happens to stand at the top
-   of three of a hundred pages would be one. A paragraph is at a page break
-   when it is next to the page number, to a link to the contents or to
-   another header that is."
-  [ps]
-  (let [paragraphs (str/split (pieces-text ps) #"\n\n")
-        ks (mapv header-key paragraphs)
+(defn- header-keys
+  "The keys of the page headers and footers, given the key of every unit
+   (nil for one that can be none) and the number of pages: those that stand
+   at a page break four times out of five, and at four page breaks or more:
+   at one page break in ten when the document has more than forty. Three are
+   enough for a header that ends in \"(continued)\". Without that, a title that stands at
+   the top of a few of a hundred pages would be one, as the titles of the
+   financial statements do. A unit is at a
+   page break when it is next to a mark, a break or another header that is."
+  [ks mark? break? pages]
+  (let [n (count ks)
         total (frequencies (remove nil? ks))
-        short (filter #(<= (count %) (long header-length)) paragraphs)
-        pages (max (count (filter page-number? short)) (count (filter contents-link? short)))
-        enough (fn [k] (if (re-find #"(?i)\bcontinued\W*$" k) 3 (max 3 (quot pages 20))))]
+        enough (fn [k] (if (re-find #"(?i)\bcontinued\W*$" k) 3 (max 4 (quot (long pages) 10))))]
     (loop [headers #{}, rounds 0]
-      (let [at (at-page-break paragraphs headers)
-            beside (frequencies (for [i (range (count ks))
+      (let [at (header-rows n mark? break? #(some-> (nth ks %) headers))
+            beside? (fn [i]
+                      (or (at i) (at (dec (long i))) (at (inc (long i)))
+                          (break? i)
+                          (and (< (inc (long i)) n) (break? (inc (long i))))))
+            beside (frequencies (for [i (range n)
                                       :let [k (nth ks i)]
-                                      :when (and k (or (at i) (at (dec (long i))) (at (inc (long i)))))]
+                                      :when (and k (beside? i))]
                                   k))
             found (into #{}
-                        (keep (fn [[k n]]
-                                (when (and (<= (long (enough k)) (long n))
-                                           (<= (* 4 (long (total k))) (* 5 (long n))))
+                        (keep (fn [[k times]]
+                                (when (and (<= (long (enough k)) (long times))
+                                           (<= (* 4 (long (total k))) (* 5 (long times))))
                                   k)))
                         beside)]
         (if (or (= found headers) (= 8 rounds))
           found
           (recur found (inc rounds)))))))
 
-(defn- without-headers
-  "text without the links to the contents and the page headers (see
-   running-headers) at its page breaks. The page numbers stay."
-  [text headers]
-  (let [paragraphs (str/split text #"\n\n" -1)
-        at (at-page-break paragraphs headers)]
-    (->> paragraphs
-         (keep-indexed (fn [i p] (when-not (and (at i) (not (page-number? p))) p)))
-         (str/join "\n\n"))))
+;;; Of HTML
+
+(def ^:private break-chars
+  "The character that stands before a paragraph, as long as the headers are
+   looked for, when a page break of the HTML is before it."
+  {:style \uE000 :page \uE000 :hr \uE001})
+
+(defn- pieces-text
+  "The text of consecutive pieces as it stands in the document; with breaks?,
+   a paragraph after a page break of the HTML begins with its break-chars."
+  ([ps] (pieces-text ps false))
+  ([ps breaks?]
+   (let [sb (StringBuilder.)]
+     (doseq [piece ps
+             :when piece
+             :let [[break ^String text] piece]]
+       (when (< 1 (long break))
+         (while (and (pos? (.length sb))
+                     (Character/isWhitespace (.charAt sb (dec (.length sb)))))
+           (.setLength sb (dec (.length sb)))))
+       (when (pos? (.length sb))
+         (.append sb ^String (separators break)))
+       (when (and breaks? (or (< 2 (long break)) (zero? (.length sb))))
+         (when-let [kind (:page-break (meta piece))]
+           (.append sb (char (break-chars kind)))))
+       (.append sb text))
+     (str/trim (str sb)))))
+
+(defn- page-paragraphs
+  "{:paragraphs :breaks} of pieces: the paragraphs, and for each the kind of
+   page break before it, :break, :rule (an <hr>, which may be no page break)
+   or nil."
+  [ps]
+  (let [paragraphs (str/split (pieces-text ps true) #"\n\n" -1)
+        kind {\uE000 :break \uE001 :rule}]
+    {:paragraphs (mapv #(cond-> % (kind (first %)) (subs 1)) paragraphs)
+     :breaks (mapv #(kind (first %)) paragraphs)}))
+
+(defn- paragraph-mark?
+  "True for a paragraph that is a page number or a link to the contents."
+  [p]
+  (and (<= (count p) (long header-length))
+       (or (page-number? p) (contents-link? p))))
+
+(defn running-headers
+  "The page headers and footers of a document, given all its pieces, as
+   {:keys :rules?}: the keys (see header-key) of the paragraphs that are
+   repeated at the page breaks (see header-keys), and whether the rules of
+   the document are page breaks. A page break is where a page number or a
+   link to the contents stands, and where the HTML has one: by a style, a
+   <page> element, or a rule when at least half of the rules have a page
+   number, a link or another page break next to them (some filings set one
+   under every title)."
+  [ps]
+  (let [{:keys [paragraphs breaks]} (page-paragraphs ps)
+        n (count paragraphs)
+        mark? #(paragraph-mark? (nth paragraphs %))
+        rules (filter #(= :rule (nth breaks %)) (range n))
+        at-page? (fn [i]
+                   (some (fn [j]
+                           (when-let [p (get paragraphs j)]
+                             (or (mark? j)
+                                 (re-matches #"(?i)\W*(?:page\s*)?(?:[A-Z]{1,3}-)?\d{1,3}\W*" p)
+                                 (= :break (nth breaks j)))))
+                         (range (- (long i) 2) (+ (long i) 2))))
+        rules? (boolean (and (seq rules) (<= (count rules) (* 2 (count (filter at-page? rules))))))
+        break? #(case (nth breaks %) :break true :rule rules? false)
+        ;; by the page numbers or links; rules are also set elsewhere
+        marked (max (count (filter page-number? (filter #(<= (count %) (long header-length)) paragraphs)))
+                    (count (filter contents-link? paragraphs)))
+        pages (if (pos? marked) marked (count (filter break? (range n))))]
+    {:keys (header-keys (mapv header-key paragraphs) mark? break? pages)
+     :rules? rules?}))
 
 (defn join-pieces
   "The text of consecutive pieces. Sentences that run over a page break are
    put together again, and \"<PAGE>\" tags left out with their page numbers.
    With headers, the running-headers of the document, the text is without
-   them and without its links to the contents."
+   them and without its links to the contents, where they stand at a page
+   break; the page numbers stay."
   ([ps] (join-pieces ps nil))
   ([ps headers]
-   (cond-> (rejoin-pages (pieces-text ps))
-     headers (without-headers headers)
-     true without-page-tags)))
+   (if-not headers
+     (without-page-tags (rejoin-pages (pieces-text ps)))
+     (let [{:keys [paragraphs breaks]} (page-paragraphs ps)
+           ks (mapv header-key paragraphs)
+           rows (header-rows (count paragraphs)
+                             #(paragraph-mark? (nth paragraphs %))
+                             #(case (nth breaks %) :break true :rule (:rules? headers) false)
+                             #(some-> (nth ks %) ((:keys headers))))
+           ;; a header stays as a page mark until the sentences are whole
+           marked (map-indexed (fn [i p] (if (and (rows i) (not (page-number? p))) dropped p))
+                               paragraphs)]
+       (->> (str/split (rejoin-pages (str/join "\n\n" marked)) #"\n\n" -1)
+            (remove #(= dropped %))
+            (str/join "\n\n")
+            str/trim
+            without-page-tags)))))
 
 (defn html-text
-  "The text of a hickory tree."
+  "The text of a hickory tree, without its page headers (see
+   running-headers)."
   [tree]
-  (join-pieces (pieces tree)))
+  (let [ps (pieces tree)]
+    (join-pieces ps (running-headers ps))))
+
+;;; Of plain text
+
+(defn- plain-lines
+  "{:lines :at :mark?} of a plain text: its lines, the positions of those
+   that are not blank, and whether the one at a position of :at is a <PAGE>
+   line or the page number next to one."
+  [s]
+  (let [lines (str/split s #"\r?\n" -1)
+        at (filterv #(not (str/blank? (nth lines %))) (range (count lines)))
+        line #(some->> (get at %) (nth lines))
+        tag? #(some->> (line %) (re-matches page-tag-line))]
+    {:lines lines
+     :at at
+     :mark? (fn [u]
+              (boolean (or (tag? u)
+                           (and (re-matches page-number-line (line u))
+                                (or (tag? (inc (long u))) (tag? (dec (long u))))))))}))
+
+(defn- plain-key
+  "The header-key of a line of a plain text; a line with a tag has none."
+  [line]
+  (when-not (re-find #"<[^<>]+>" line)
+    (header-key (str/trim line))))
+
+(defn plain-headers
+  "The page headers and footers of a plain-text filing, given all of it: the
+   keys of the lines that are repeated next to its <PAGE> lines (see
+   header-keys). nil for a text without pages."
+  [s]
+  (when (re-find #"(?i)<PAGE>" s)
+    (let [{:keys [lines at mark?]} (plain-lines s)
+          ks (mapv #(when-not (mark? %) (plain-key (nth lines (nth at %)))) (range (count at)))]
+      (header-keys ks mark? (constantly false)
+                   (count (filter #(re-matches page-tag-line (nth lines %)) at))))))
+
+(defn without-plain-headers
+  "A plain text without the lines that are page headers (see plain-headers,
+   by default its own) where they stand next to a <PAGE> line. A blank line
+   goes with a header that stood between two."
+  ([s] (without-plain-headers s (plain-headers s)))
+  ([s headers]
+   (if (or (empty? headers) (not (re-find #"(?i)<PAGE>" s)))
+     s
+     (let [{:keys [lines at mark?]} (plain-lines s)
+           header? #(and (not (mark? %)) (some-> (plain-key (nth lines (nth at %))) headers))
+           rows (header-rows (count at) mark? (constantly false) header?)
+           gone (into #{} (comp (filter #(and (rows %) (header? %))) (map at)) (range (count at)))]
+       (if (empty? gone)
+         s
+         (->> (range (count lines))
+              (reduce (fn [out i]
+                        (cond
+                          (gone i) out
+                          ;; one blank line where a header stood between two
+                          (and (str/blank? (nth lines i)) (gone (dec (long i)))
+                               (seq out) (str/blank? (peek out))) out
+                          :else (conj out (nth lines i))))
+                      [])
+              (str/join "\n")))))))
+
+(defn plain-body
+  "A part of a plain-text filing as text: without its SGML tags and page
+   numbers, with the paragraphs that run over a page in one piece (see
+   plain-pages), and without the page headers of the filing, its
+   plain-headers, when they are given."
+  ([s] (plain-body s nil))
+  ([s headers]
+   (-> s (without-plain-headers headers) plain-pages plain-text str/trim)))

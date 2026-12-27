@@ -111,7 +111,8 @@
 
 (deftest page-breaks-test
   (let [a "Interest rates fell for most of the year, so yields on our loans and leases decreased by 83 basis"
-        ps (fn [& parts] (text-of (str/join (map #(str "<p>" % "</p>") parts))))
+        ;; with the page headers: running-headers-test
+        ps (fn [& parts] (text/join-pieces (text/pieces (parse (str/join (map #(str "<p>" % "</p>") parts))))))
         lines (fn [& parts] (str/join "\n\n" parts))]
     (testing "a sentence that runs over a page is put together, the page number follows it"
       (is (= (lines (str a " points in 2008.") "21" "Table of Contents" "Yields were 190 basis points.")
@@ -258,7 +259,7 @@
                     (section "Net sales" 8))
         headers (text/running-headers doc)]
     (testing "what is repeated next to the page numbers is a header, a repeated title is none"
-      (is (= #{"Widgets, Inc." "0 Form 10-K"} headers)))
+      (is (= {:keys #{"Widgets, Inc." "0 Form 10-K"} :rules? false} headers)))
     (testing "the text is without the headers and the links to the contents; page numbers stay"
       (let [text (text/join-pieces doc headers)]
         (is (not (re-find #"Table of Contents|Form 10-K" text)))
@@ -269,4 +270,47 @@
     (testing "without headers the text is as it was"
       (is (= 4 (count (re-seq #"Table of Contents" (text/join-pieces doc))))))
     (testing "a title next to a single page number is no header"
-      (is (= #{} (text/running-headers (pieces (section "Overview" 1) (page 1) (section "Net sales" 2))))))))
+      (is (= #{} (:keys (text/running-headers (pieces (section "Overview" 1) (page 1) (section "Net sales" 2)))))))))
+
+(deftest html-page-breaks-test
+  (let [body (fn [n] (str "<p>Segment " n " makes widgets in three plants and sells them in many countries.</p>"))
+        doc (fn [break] (str/join (for [n (range 1 7)] (str break "<p>Widgets, Inc.</p><p>Notes</p>" (body n)))))
+        text #(text/html-text (parse %))]
+    (testing "a page break of the HTML shows a header that has no page number next to it"
+      (is (= (str/join "\n\n" (for [n (range 1 7)] (str "Segment " n " makes widgets in three plants and sells them in many countries.")))
+             (text (doc "<div style=\"page-break-before: always\"></div>"))
+             (text (doc "<page>")))))
+    (testing "a rule is a page break when the rules of the document stand at its page numbers"
+      (is (not (re-find #"Widgets" (text (doc "<p>- 3 -</p><hr>")))))
+      (is (= 6 (count (re-seq #"Widgets, Inc\." (text (doc "<hr>")))))))
+    (testing "without a page break of any kind, what is repeated stays"
+      (is (= 6 (count (re-seq #"Widgets, Inc\." (text (doc ""))))))))
+  (testing "\"21 of 30\" is a page number, which stays"
+    (let [page (fn [n] (str "<p>Segment " n " makes widgets in three plants and sells them.</p><p>" n " of 30</p><p>Widgets, Inc.</p>"))]
+      (is (= ["1 of 30" "2 of 30" "3 of 30" "4 of 30"]
+             (re-seq #"\d of 30" (text/html-text (parse (str/join (map page (range 1 5)))))))))))
+
+(deftest plain-headers-test
+  (let [page (fn [n & lines] (str "Segment " n " makes widgets in three plants.\n\n"
+                                  (str/join "\n" lines)
+                                  "\n\n        - " n " -\n<PAGE>\n"
+                                  "                 WIDGETS, INC.\n      NOTES TO FINANCIAL STATEMENTS (CONTINUED)\n\n"))
+        doc (str "WIDGETS, INC.\n\n" (str/join (map #(page % (str "Its sales were " % " million.")) (range 1 6))) "The end.")
+        headers (text/plain-headers doc)]
+    (testing "the lines that are repeated next to the <PAGE> lines are the headers"
+      (is (= #{"WIDGETS, INC." "NOTES TO FINANCIAL STATEMENTS (CONTINUED)"} headers))
+      (is (nil? (text/plain-headers "No pages.\n\nWIDGETS, INC.\n"))))
+    (testing "they are left out at the page breaks, and stay elsewhere"
+      (let [text (text/without-plain-headers doc)]
+        (is (= 1 (count (re-seq #"WIDGETS, INC\." text))))
+        (is (not (re-find #"NOTES TO" text)))
+        (is (= 5 (count (re-seq #"<PAGE>" text)) (count (re-seq #"Its sales" text))))
+        (is (not (re-find #"\n\n\n" text)))))
+    (testing "the text of a part of the filing is without them, given those of all of it"
+      (let [part (subs doc (str/index-of doc "Segment 2") (str/index-of doc "Segment 4"))]
+        (is (= (str "Segment 2 makes widgets in three plants.\n\nIts sales were 2 million.\n\n"
+                    "Segment 3 makes widgets in three plants.\n\nIts sales were 3 million.")
+               (text/plain-body part headers)))
+        (is (re-find #"WIDGETS, INC\." (text/plain-body part)))))
+    (testing "a line with a tag is no header"
+      (is (= #{} (text/plain-headers (str/join (map #(str "Text of page " % " of them.\n\n<PAGE>\n<TABLE>\n<S> <C>\nSales 1\n</TABLE>\n\n") (range 6)))))))))

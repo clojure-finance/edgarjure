@@ -2226,10 +2226,12 @@
 
    The heading line itself (\"ITEM 7. MD&A\") is excluded from :text — only
    the body content between consecutive headings is returned, consistent with
-   the HTML path where heading nodes are not included in :text."
+   the HTML path where heading nodes are not included in :text. The texts are
+   without the page headers of the filing (see edgar.text/plain-headers)."
   ([text target-ids] (extract-items-text text target-ids {}))
   ([text target-ids {:keys [parts? items-map remove-tables?]}]
    (let [parts (when parts? (part-starts text))
+         headers (text/plain-headers text)
          ;; a PART heading may stand on the line of the item
          part-at (fn [pos] (last (take-while #(<= (first %) pos) parts)))
          ;; the part of the last PART heading, or the one that the title of an
@@ -2300,7 +2302,7 @@
                           remove-tables? text/remove-sgml-tables
                           true str/trim
                           next-m trim-part-heading
-                          true text/plain-body)]
+                          true (text/plain-body headers))]
                [item-id (cond-> {:title title
                                  :text body
                                  :method :plain-text-regex}
@@ -2365,7 +2367,7 @@
         (when-let [{:keys [start end]} (span lines page)]
           (cond-> (subs content start end)
             remove-tables? text/remove-sgml-tables
-            true text/plain-body
+            true (text/plain-body (text/plain-headers content))
             true enough)))
       (let [tree (text/parse-html content)
             flat (flatten-nodes tree)
