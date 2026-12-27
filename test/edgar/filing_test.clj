@@ -593,4 +593,13 @@
       (is (= "ITEM 1.  BUSINESS\n\nWidgets & more.\n" (filing/filing-text {})))))
   (testing "XML is stripped of its markup"
     (with-redefs [edgar.filing/filing-html (fn [_] "<?xml version=\"1.0\"?><a><b>10</b></a>")]
-      (is (= "10" (filing/filing-text {}))))))
+      (is (= "10" (filing/filing-text {})))))
+  (testing "the page headers that a filing repeats are left out, the page numbers stay"
+    (let [plain (apply str (for [n (range 1 6)] (str "Page " n " of the text.\n\n  - " n " -\n<PAGE>\n     WIDGETS, INC.\n\n")))
+          html (apply str (for [n (range 1 6)] (str "<p>Page " n " of the text.</p><p>" n "</p><p>Widgets, Inc.</p>")))]
+      (with-redefs [edgar.filing/filing-html (fn [_] plain)]
+        (is (= (apply str (for [n (range 1 6)] (str "Page " n " of the text.\n\n  - " n " -\n\n")))
+               (filing/filing-text {}))))
+      (with-redefs [edgar.filing/filing-html (fn [_] html)]
+        (is (= (clojure.string/join "\n\n" (for [n (range 1 6)] (str "Page " n " of the text.\n\n" n)))
+               (filing/filing-text {})))))))

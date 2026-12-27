@@ -1900,3 +1900,29 @@ Operating income improved year over year.")
                              "ITEM 7.A QUANTITATIVE AND QUALITATIVE DISCLOSURES ABOUT MARKET RISK\n\nRates.\n\n"
                              "ITEM 8. FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA\n\nSee below.\n"))
                      "7A")))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Running page headers (edgar.text/running-headers, plain-headers)
+;;; ---------------------------------------------------------------------------
+
+(deftest items-without-page-headers-test
+  (let [items (fn [doc] (with-redefs [edgar.filing/filing-html (fn [_] doc)]
+                          (extract/extract-items {:form "10-K"} :items #{"1"})))]
+    (testing "HTML: the header and the link at the page breaks go, the page numbers stay"
+      (let [page (fn [n] (str "<p>Segment " n " makes widgets in three plants and sells them in many countries.</p>"
+                              "<p>" n "</p><p><a href=\"#toc\">Table of Contents</a></p><p>Widgets, Inc.</p>"))
+            text (get-in (items (str "<html><body><p>Item 1. Business</p>" (str/join (map page (range 1 6)))
+                                     "<p>Item 2. Properties</p><p>One plant.</p></body></html>"))
+                         ["1" :text])]
+        (is (= (str/join "\n\n" (for [n (range 1 6)]
+                                  (str "Segment " n " makes widgets in three plants and sells them in many countries.\n\n" n)))
+               text))))
+    (testing "plain text: the header lines at the <PAGE> lines go"
+      (let [page (fn [n] (str "Segment " n " makes widgets in three plants.\n\n      - " n " -\n<PAGE>\n"
+                              "            WIDGETS, INC.\n\n"))
+            text (get-in (items (str "ITEM 1. BUSINESS\n\n" (str/join (map page (range 1 6)))
+                                     "The end of it.\n\nITEM 2. PROPERTIES\n\nOne plant.\n"))
+                         ["1" :text])]
+        (is (= (str (str/join "\n\n" (for [n (range 1 6)] (str "Segment " n " makes widgets in three plants.")))
+                    "\n\nThe end of it.")
+               text))))))
