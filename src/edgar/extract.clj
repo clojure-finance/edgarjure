@@ -2128,7 +2128,8 @@
                    body (cond-> (subs text (if-let [e (:end done)] (+ start e) end) body-end)
                           remove-tables? text/remove-sgml-tables
                           true str/trim
-                          next-m trim-part-heading)]
+                          next-m trim-part-heading
+                          true text/plain-body)]
                [item-id (cond-> {:title title
                                  :text body
                                  :method :plain-text-regex}
@@ -2193,7 +2194,7 @@
         (when-let [{:keys [start end]} (span lines page)]
           (cond-> (subs content start end)
             remove-tables? text/remove-sgml-tables
-            true str/trim
+            true text/plain-body
             true enough)))
       (let [tree (hickory/as-hickory (hickory/parse content))
             flat (flatten-nodes tree)

@@ -121,6 +121,90 @@
                      (cons [0 0] spans)
                      (concat spans [[(count s) nil]]))))))
 
+;;; Page breaks of a plain text
+;;;
+;;; A page ends in "<PAGE>" on a line of its own, mostly below the page number
+;;; ("<PAGE>   2" has it on the same line), and a paragraph that runs over the
+;;; page is in two halves, with the number and the page header between them.
+
+(def ^:private page-tag-line #"(?i)[ \t]*<PAGE>[ \t]*((?:[A-Z]{1,3}-)?\d{0,3})[ \t]*")
+
+(def ^:private page-number-line
+  #"(?i)\s*(?:page\s*)?[-–—\s]*(?:[A-Z]{1,3}\s?[-–—]\s?)?\d{1,3}(?:\s+of\s+\d{1,3})?[-–—\s]*")
+
+(defn- stops-within?
+  "True for a line of prose that stops within a sentence: a long line with
+   several words in lower case, no title."
+  [line]
+  (boolean (and (re-find #"\S.{45,}[a-z,]\s*$" line)
+                (< 4 (count (re-seq #"(?<![\w'’])[a-z]{2,}" line))))))
+
+(defn- goes-on?
+  "True for a line that begins within a sentence, with a lower-case word."
+  [line]
+  (boolean (re-find #"^\s*(?!page\s+\S+\s*$)(?:a\s|[a-z][a-z-]+(?:[\s,.;:)']|$))" line)))
+
+(defn plain-pages
+  "A plain text without its <PAGE> lines. A paragraph that runs over a page
+   is in one piece again: the page number and the page header that stood
+   in the middle of it (up to four short lines) follow it. A number on the
+   <PAGE> line stays, as a line, unless the page number stands above it;
+   nothing else is left out."
+  [s]
+  (if-not (re-find #"(?i)<PAGE>" s)
+    s
+    (let [lines (str/split s #"\n" -1)
+          n (count lines)
+          blank? #(str/blank? (nth lines %))
+          tag #(re-matches page-tag-line (nth lines %))
+          ;; the lines at the top of a page that stand before the rest of a
+          ;; sentence, as the index of that rest, or nil
+          rest-at (fn [i]
+                    (loop [j i, headers 0]
+                      (cond
+                        (or (>= j n) (tag j)) nil
+                        (blank? j) (recur (inc j) headers)
+                        (goes-on? (nth lines j)) j
+                        (and (< headers 4)
+                             (<= (count (str/trim (nth lines j))) 80)
+                             (not (stops-within? (nth lines j)))) (recur (inc j) (inc headers))
+                        :else nil)))
+          trimmed (fn [out] (loop [out out] (if (and (seq out) (str/blank? (peek out))) (recur (pop out)) out)))
+          number-line #(str/trimr (str/replace (nth lines %) #"(?i)<PAGE>" "      "))
+          ;; what stood within a paragraph follows it, as a paragraph
+          flush (fn [out moved] (if (seq moved) (-> (trimmed out) (conj "") (into moved) (conj "")) out))]
+      ;; moved: the lines to put after the paragraph that is going on;
+      ;; gap?: a blank line more would be one that stood around a <PAGE>
+      (loop [i 0, out [], moved [], gap? false]
+        (cond
+          (>= i n) (str/join "\n" (flush out moved))
+
+          (tag i)
+          (let [above (trimmed out)
+                above-number? (and (seq above) (re-matches page-number-line (peek above)))
+                number? (and (seq (second (tag i))) (not above-number?))
+                text (if above-number? (trimmed (pop above)) above)
+                j (rest-at (inc i))]
+            (if (and j (seq text) (stops-within? (peek text)))
+              (recur (long j) text
+                     (cond-> moved
+                       above-number? (conj (peek above))
+                       number? (conj (number-line i))
+                       true (into (remove str/blank?) (subvec lines (inc i) j)))
+                     false)
+              (recur (inc i) (cond-> (flush out moved) number? (conj (number-line i))) [] (not number?))))
+
+          (blank? i) (if (and (empty? moved) gap? (seq out) (str/blank? (peek out)))
+                       (recur (inc i) out [] true)
+                       (recur (inc i) (if (seq moved) (flush out moved) (conj out (nth lines i))) [] (boolean (seq moved))))
+          :else (recur (inc i) (conj out (nth lines i)) moved false))))))
+
+(defn plain-body
+  "A part of a plain-text filing as text: without its SGML tags, with the
+   paragraphs that run over a page in one piece (see plain-pages)."
+  [s]
+  (-> s plain-pages plain-text str/trim))
+
 ;;; ---------------------------------------------------------------------------
 ;;; Breaks between texts: 0 none, 1 space, 2 line break, 3 blank line
 ;;; ---------------------------------------------------------------------------

@@ -4,6 +4,9 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+### Fixed
+- The `:text` of an item of a plain-text filing has no SGML tags, as `e/text` has none. Before, `<PAGE>` stood between the pages (85 times in Item 1 of Bank One's 10-K for 1998), and, unless `:remove-tables? true` left the tables out, `<TABLE>`, `<CAPTION>`, `<S>`, `<C>` and the footnote tags around and within them. A paragraph that runs over a page is in one piece again, as in HTML filings: the page number and the page header that stood in the middle of it follow it, as a paragraph of their own. The first half must be a line of prose that stops in a lower-case word or a comma, and the second half must begin with a lower-case word, with up to four short lines between them. Page numbers stay; a number on the `<PAGE>` line itself (`<PAGE>   7`) stays only where no page number stands above it. Line ends are `\n` throughout. Checked on 197 plain-text 10-Ks of fiscal 1998, 2003 and 2008: no tag is left, no other line is lost, and the items found are the same; one Item 6 that ended in `<PAGE>` is now recognised as a reference to the annual report (`:refers-to`).
+
 ## [0.5.13] — 2026-12-27
 
 ### Added

@@ -174,6 +174,31 @@
            (text/remove-sgml-tables "One.\n<TABLE>\n1 2\n</TABLE>\nTwo.\n<table>3</table>\nThree. <TABLE> Four.")))
     (is (= "</TABLE> One." (text/remove-sgml-tables "</TABLE> One.")))))
 
+(deftest plain-pages-test
+  (let [first-half "The Group provides a broad range of products to large and mid-sized\ncorporations, governmental entities, nonprofit organizations and private banking"
+        second-half "customers. It is one of the leading banks.\n\nNext paragraph."]
+    (testing "the <PAGE> line goes; the page number stays where no paragraph runs over the page"
+      (is (= "One plant.\n\n      3\n\nFinance One\n\nMore."
+             (text/plain-pages "One plant.\n\n      3\n<PAGE>\n\nFinance One\n\nMore.")))
+      (is (= "One plant.\n \nFinance One" (text/plain-pages "One plant.\n \n<PAGE>\n \nFinance One")))
+      (is (= "No page here.\n\n\nNor here." (text/plain-pages "No page here.\n\n\nNor here."))))
+    (testing "a paragraph that runs over a page is in one piece, the page number follows it"
+      (is (= (str first-half "\ncustomers. It is one of the leading banks.\n\n      2\n\nNext paragraph.")
+             (text/plain-pages (str first-half "\n \n      2\n<PAGE>\n \n" second-half))))
+      (is (= (str first-half "\n" second-half)
+             (text/plain-pages (str first-half "\n<PAGE>\n" second-half)))))
+    (testing "the page header follows it too"
+      (is (= (str first-half "\ncustomers. It is one of the leading banks.\n\n     F-24\n      WIDGETS, INC.\n   NOTES (CONTINUED)\n\nNext paragraph.")
+             (text/plain-pages (str first-half "\n\n     F-24\n<PAGE>\n      WIDGETS, INC.\n\n   NOTES (CONTINUED)\n" second-half)))))
+    (testing "a number on the <PAGE> line stays, unless the page number stands above it"
+      (is (= "One plant.\n\n         7\n\nMore." (text/plain-pages "One plant.\n\n<PAGE>   7\n\nMore.")))
+      (is (= "One plant.\n\n    5\n\nMore." (text/plain-pages "One plant.\n\n    5\n<PAGE>   7\n\nMore."))))
+    (testing "no paragraph runs on after a title, into a line in upper case or over a second paragraph"
+      (doseq [s ["Selected consolidated financial statements\n\n  4\n<PAGE>\n\nconsolidated financial statements"
+                 (str first-half "\n\n  4\n<PAGE>\n\nCustomers of the Group are large.")
+                 (str first-half "\n\n  4\n<PAGE>\n\nThe accompanying notes are an integral part of these financial statements, which\n" second-half)]]
+        (is (= (str/replace s "<PAGE>\n" "") (text/plain-pages s)))))))
+
 (deftest pieces-test
   (testing "one entry per node, in document order"
     (let [tree (parse "<!DOCTYPE html><p>a<b>b</b></p><!-- c --><table><tr><td><br>d</td></tr></table>")

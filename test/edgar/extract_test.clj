@@ -629,7 +629,7 @@
                     "as said in Part II" "The schedule listed in the Index at" "It has other plants (see \""
                     "see Item 6 (Selected Financial Data), and" "<B>as described under</B>"]
             eol ["\n" "\r\n"]]
-      (is (= {"1" ["BUSINESS" (str "Widgets.\n" before eol "Item 8 (Financial Statements), and more.")]
+      (is (= {"1" ["BUSINESS" (str "Widgets.\n" before "\nItem 8 (Financial Statements), and more.")]
               "2" ["PROPERTIES" "One plant."]}
              (items-of (str "ITEM 1. BUSINESS\n\nWidgets.\n" before eol "Item 8 (Financial Statements), and more.\n\n"
                             "ITEM 2. PROPERTIES\n\nOne plant.\n")))
@@ -1012,6 +1012,17 @@
     (is (= {"1" ["BUSINESS" "Widgets.\n\nMore widgets."] "2" ["PROPERTIES" "None."]}
            (items-of filing :remove-tables? true)))
     (is (str/includes? (second ((items-of filing) "1")) "Sales  10"))))
+
+(deftest page-breaks-plain-text-test
+  (let [filing (str "ITEM 1. BUSINESS\n\nThe Group provides a broad range of products to large and private banking\n \n"
+                    "                  2\n<PAGE>\n \ncustomers. It is one of the leading banks.\n\n<TABLE>\n<S>   <C>\nSales  10\n</TABLE>\n\n"
+                    "ITEM 2. PROPERTIES\n\nOne plant.\n\n                  3\n<PAGE>\n\nITEM 3. LEGAL PROCEEDINGS\n\nNone.\n")]
+    (testing "no SGML tags in the text, and a paragraph that runs over a page is in one piece"
+      (is (= {"1" ["BUSINESS" (str "The Group provides a broad range of products to large and private banking\n"
+                                   "customers. It is one of the leading banks.\n\n                  2\n\nSales  10")]
+              "2" ["PROPERTIES" "One plant.\n\n                  3"]
+              "3" ["LEGAL PROCEEDINGS" "None."]}
+             (items-of filing))))))
 
 (deftest repeated-headings-plain-text-test
   (let [text (str "ITEM 1. BUSINESS\nWe make widgets.\n\n<PAGE>\nITEM 1. BUSINESS (Continued)\n"
