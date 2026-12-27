@@ -406,9 +406,11 @@
      :min-cols — only include tables with at least this many columns (default 2)
 
    Layout and navigation tables (no data row with at least two non-blank cells)
-   are filtered out.
+   and lists set as tables (a bullet or a note mark with its text) are
+   filtered out.
    Column names come from the first substantive row, with sub-header rows
    (period dates, years, units) folded in; duplicates are suffixed _1, _2, etc.
+   A header that the table repeats further down is left out there.
    Colspan/rowspan grids are collapsed to one column per sub-column (all-blank
    columns dropped); \"$\"/\"%\"/\")\" cells are merged into their number.
    Numeric columns: commas, currency and % stripped, parentheses → negative,
