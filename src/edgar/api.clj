@@ -620,7 +620,8 @@
    :as-reported and to chains of your own.
    Options:
      :form     - \"10-K\" (default) or \"10-Q\", each with the facts of its
-                 amendments (10-K/A, 10-Q/A)
+                 amendments (10-K/A, 10-Q/A) and of its transition reports
+                 (10-KT, 10-QT, filed after a change of the fiscal year end)
      :shape    - :long (default) or :wide
      :view     - :normalized (default) | :as-reported | :standardized
                  | :compustat
@@ -822,7 +823,7 @@
    Options:
      :concept - string or collection of strings (default all concepts)
      :form    - \"10-K\" (default) or \"10-Q\"; the facts of its amendments
-                (10-K/A) are included
+                (10-K/A) and transition reports (10-KT) are included
      :as-of   - \"YYYY-MM-DD\" string; point-in-time filter — excludes filings submitted
                 after this date and deduplicates per [ticker concept unit start end]
                 keeping the most recently filed observation available at that date

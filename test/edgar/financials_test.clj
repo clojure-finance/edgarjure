@@ -5,6 +5,7 @@
             [edgar.financials :as fin]
             [edgar.fsds :as fsds]
             [edgar.reclass :as reclass]
+            [edgar.util :as util]
             [edgar.xbrl :as xbrl]
             [tech.v3.dataset :as ds])
   (:import [java.time LocalDate]))
@@ -1558,6 +1559,62 @@
       (is (thrown-with-msg? clojure.lang.ExceptionInfo #"HTTP 503" (fin/income-statement "X")))
       (is (some? (fin/income-statement "X" :industry :standard)))
       (is (some? (fin/balance-sheet "X"))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Transition reports (10-KT, 10-QT)
+;;; ---------------------------------------------------------------------------
+
+(deftest form-or-amendment-test
+  (testing "a form takes its amendment and its transition report"
+    (doseq [[form fact-form] [["10-K" "10-K"] ["10-K" "10-K/A"] ["10-K" "10-KT"] ["10-K" "10-KT/A"]
+                              ["10-Q" "10-Q"] ["10-Q" "10-Q/A"] ["10-Q" "10-QT"] ["10-Q" "10-QT/A"]
+                              ["10-KT" "10-KT"] ["10-KT" "10-KT/A"] ["10-K/A" "10-K/A"]
+                              ["10-KT/A" "10-KT/A"] ["8-K" "8-K/A"]]]
+      (is (util/form-or-amendment? form fact-form) [form fact-form])))
+  (testing "and nothing else"
+    (doseq [[form fact-form] [["10-K" "10-Q"] ["10-K" "10-QT"] ["10-Q" "10-KT"] ["10-K" "10-K405"]
+                              ["10-K/A" "10-K"] ["10-K/A" "10-KT/A"] ["10-KT" "10-K"]
+                              ["10-KT" "10-K/A"] ["10-KT/A" "10-KT"] ["10-K" nil]]]
+      (is (not (util/form-or-amendment? form fact-form)) [form fact-form])))
+  (testing "the annual reports themselves"
+    (is (= [true true false false false false]
+           (mapv util/annual-report? ["10-K" "10-KT" "10-K/A" "10-KT/A" "10-Q" nil])))))
+
+(def ^:private transition-facts
+  ;; a company that moved its year end from June to December: a 10-KT for the
+  ;; six months in between, whose figures the next 10-K repeats in millions
+  [(fact "Assets" nil "2015-06-30" 5100.0 "2015-08-20")
+   (fact "Assets" nil "2015-12-31" 5353.556 "2016-02-26" :form "10-KT")
+   (fact "Assets" nil "2015-12-31" 5324.0 "2017-02-24")
+   (fact "Assets" nil "2015-12-31" 5360.0 "2016-04-01" :form "10-KT/A")
+   (fact "Liabilities" nil "2015-12-31" 3405.611 "2016-02-26" :form "10-KT")
+   (fact "NetIncomeLoss" "2015-07-01" "2015-12-31" 180.0 "2016-02-26" :form "10-KT")
+   (fact "NetIncomeLoss" "2015-07-01" "2015-09-30" 80.0 "2015-11-05" :form "10-QT")])
+
+(deftest transition-reports-test
+  (with-redefs [company/company-cik (fn [t] t)
+                xbrl/get-facts-dataset (fn [_ & _] (ds/->dataset transition-facts))]
+    (let [cell (fn [line-item end rows]
+                 (->> rows
+                      (filter #(and (= line-item (:line-item %)) (= end (str (:end %)))))
+                      (mapv (juxt :val :form))))
+          balance (fn [& opts] (ds/rows (apply fin/balance-sheet "X" opts) {:nil-missing? true}))
+          income (fn [& opts] (ds/rows (apply fin/income-statement "X" :industry :standard opts)
+                                       {:nil-missing? true}))]
+      (testing "the balance sheet of a 10-KT is read, with what no later 10-K repeats"
+        (is (= [[3405.611 "10-KT"]] (cell "Total Liabilities" "2015-12-31" (balance))))
+        (is (= [[5353.556 "10-KT"]] (cell "Total Assets" "2015-12-31" (balance :as-of "2016-03-01")))))
+      (testing "later filings restate it, as they do a 10-K"
+        (is (= [[5360.0 "10-KT/A"]] (cell "Total Assets" "2015-12-31" (balance :as-of "2016-12-31"))))
+        (is (= [[5324.0 "10-K"]] (cell "Total Assets" "2015-12-31" (balance)))))
+      (testing ":compustat keeps what the 10-KT reported first, not its amendment"
+        (is (= [[5353.556 "10-KT"]] (cell "Total Assets" "2015-12-31" (balance :view :compustat)))))
+      (testing "the months of the transition period are a period of the income statement"
+        (is (= [[180.0 "10-KT"]] (cell "Net Income" "2015-12-31" (income)))))
+      (testing "10-Q statements read a 10-QT"
+        (is (= [[80.0 "10-QT"]] (cell "Net Income" "2015-09-30" (income :form "10-Q")))))
+      (testing ":form \"10-KT\" gives the transition reports alone"
+        (is (= #{"10-KT" "10-KT/A"} (set (map :form (balance :form "10-KT" :view :as-reported)))))))))
 
 (def ^:private amended-facts
   ;; AAPL FY2009: 10-K in October 2009, restated by a 10-K/A in January 2010,

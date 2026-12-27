@@ -3,7 +3,8 @@
    lenient date parsing, observation-window arithmetic, restatement
    deduplication and column-ordered dataset construction. Not part of the
    public API."
-  (:require [tech.v3.dataset :as ds])
+  (:require [clojure.string :as str]
+            [tech.v3.dataset :as ds])
   (:import [java.time LocalDate]
            [java.time.temporal ChronoUnit]))
 
@@ -62,12 +63,31 @@
   [as-of row]
   (not (pos? (compare (str (:filed row)) (str as-of)))))
 
+(def ^:private transition-forms
+  "The reports on a transition period, after a change of the fiscal year
+   end, by the form they stand in for."
+  {"10-KT" "10-K" "10-QT" "10-Q"})
+
+(defn annual-report?
+  "True for the form of a fact from an annual report itself, not from an
+   amendment: \"10-K\" or \"10-KT\"."
+  [fact-form]
+  (= "10-K" (get transition-forms fact-form fact-form)))
+
 (defn form-or-amendment?
-  "True when a fact's form is the requested one or its amendment: \"10-K\" takes
-   \"10-K/A\" too, since a restatement often comes in an amendment, months
-   before the next 10-K repeats it. \"10-K/A\" takes only itself."
+  "True when a fact's form is the requested one, its amendment or its
+   transition report: \"10-K\" takes \"10-K/A\" too, since a restatement often
+   comes in an amendment, months before the next 10-K repeats it, and
+   \"10-KT\" (with \"10-KT/A\"), the annual report of a company that changes
+   the end of its fiscal year; \"10-Q\" takes \"10-QT\" in the same way. A
+   narrower form takes less: \"10-KT\" itself and its amendment, \"10-K/A\"
+   only itself."
   [form fact-form]
-  (or (= form fact-form) (= (str form "/A") fact-form)))
+  (let [fact (str fact-form)
+        bare (cond-> fact (str/ends-with? fact "/A") (subs 0 (- (count fact) 2)))]
+    (or (= form fact)
+        (= form bare)
+        (= form (transition-forms bare)))))
 
 (defn preferred-observation?
   "True when observation a should replace b as the value of a wide cell:

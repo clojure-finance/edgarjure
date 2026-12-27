@@ -58,7 +58,8 @@
      Pass :as-of \"YYYY-MM-DD\" to any public function to restrict to filings
      where :filed <= as-of-date. Amendments count: :form \"10-K\" also reads the
      facts of 10-K/As, and \"10-Q\" those of 10-Q/As (not the 10-K statements
-     under :view :compustat). Without :as-of the latest restated value is
+     under :view :compustat). So do the reports on a transition period (10-KT,
+     10-QT) of a company that changed the end of its fiscal year. Without :as-of the latest restated value is
      returned (always-latest behaviour) - except for 10-K statements under
      :view :compustat, which return the first-reported value (with :as-of,
      the first-reported value filed on or before the date).
@@ -370,7 +371,7 @@
 (defn- first-reported-10k-facts
   "Keep only the first-filed 10-K observation per [concept unit start end]
    tuple and drop those of 10-K/As; rows of every other form pass through
-   untouched.
+   untouched. A 10-KT counts as a 10-K, a 10-KT/A as a 10-K/A.
 
    :view :compustat uses this instead of the always-latest dedup for 10-K
    statements: empirically, Compustat's annual values are the ones the
@@ -382,8 +383,8 @@
    because those rates were measured without them (in one case, AAPL FY2009,
    Compustat has the values of the 10-K/A)."
   [facts-ds]
-  (let [rows (remove #(= "10-K/A" (:form %)) (ds/rows facts-ds {:nil-missing? true}))
-        {tenk true other false} (group-by #(= "10-K" (:form %)) rows)
+  (let [rows (remove #(#{"10-K/A" "10-KT/A"} (:form %)) (ds/rows facts-ds {:nil-missing? true}))
+        {tenk true other false} (group-by #(util/annual-report? (:form %)) rows)
         firsts (->> tenk
                     (group-by (juxt :concept :unit :start :end))
                     vals
@@ -418,7 +419,7 @@
                                   [concept label]))
         rows (ds/rows facts-ds {:nil-missing? true})
         period-key (fn [{:keys [form concept unit start end]}]
-                     (when-let [label (and (= "10-K" form) (concept->label concept))]
+                     (when-let [label (and (util/annual-report? form) (concept->label concept))]
                        [label unit start end]))
         earliest (reduce (fn [m row]
                            (if-let [k (period-key row)]

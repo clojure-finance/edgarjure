@@ -56,6 +56,7 @@
    Options:
      :concept   - string or collection of concept strings to keep (default all)
      :form      - \"10-K\" | \"10-Q\" (default \"10-K\"), each with its amendments
+                  and transition reports (10-KT, 10-QT)
      :as-of     - \"YYYY-MM-DD\" string; exclude filings submitted after this date
                   and keep only the most recently filed observation per [ticker concept unit start end]"
   [tickers & {:keys [concept form as-of] :or {form "10-K"}}]
