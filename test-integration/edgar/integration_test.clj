@@ -595,3 +595,40 @@
           (is (= :error (:status r)))
           (is (= "1990/QTR1" (:accession-number r)))))
       (finally (fs/delete-tree tmp)))))
+
+;; ---------------------------------------------------------------------------
+;; Ratios, quarters of the Compustat view, items by the links of the contents
+;; ---------------------------------------------------------------------------
+
+(deftest ratios-live-test
+  (let [rows (ds/rows (e/ratios "AAPL") {:nil-missing? true})
+        fy25 (into {} (map (juxt :ratio identity)) (filter #(= "2025-09-27" (str (:end %))) rows))]
+    (testing "Apple, fiscal 2025, as its 10-K reported it"
+      (is (= [1.95201E11 4.16161E11] ((juxt :numerator :denominator) (fy25 "Gross Margin"))))
+      (is (< 0.468 (:val (fy25 "Gross Margin")) 0.470))
+      (is (< 1.5 (:val (fy25 "ROE")) 1.9) "net income over the average of two year-ends")
+      (is (< 0.8 (:val (fy25 "Current Ratio")) 1.0)))
+    (testing "wide: a row per year, ratios as columns"
+      (let [wide (e/ratios "AAPL" :shape :wide)]
+        (is (= :end (first (ds/column-names wide))))
+        (is (some #{"Debt to Equity"} (ds/column-names wide)))
+        (is (< 10 (ds/row-count wide)))))))
+
+(deftest compustat-quarters-live-test
+  (testing "the second and third quarter have their own D&A, so DP and COGS are there"
+    (let [rows (ds/rows (e/income "AAPL" :form "10-Q" :view :compustat) {:nil-missing? true})
+          row (fn [li months] (first (filter #(and (= li (:line-item %)) (= "2025-06-28" (str (:end %)))
+                                                   (= months (:duration-months %)))
+                                             rows)))]
+      (doseq [li ["DP (Compustat)" "COGS (Compustat)" "Gross Profit (Compustat)" "OIBDP (Compustat)"]]
+        (is (some? (:val (row li 3))) li)
+        (is (= (:val (row li 3)) (:val-q (row li 9))) li)))))
+
+(deftest contents-links-live-test
+  (testing "Honeywell's 10-K for 2025: sections in its own order, found by the links of the contents"
+    (let [items (e/items (e/filing-by-accession "0000773840-26-000013") :only #{"1A" "1B" "2"})]
+      (is (= :contents-links (:method (items "1A"))))
+      (is (str/starts-with? (:text (items "1A")) "Our business, operating results"))
+      (is (< 50000 (count (:text (items "1A")))))
+      (is (= "None." (:text (items "1B"))))
+      (is (str/starts-with? (:text (items "2")) "We have approximately")))))
