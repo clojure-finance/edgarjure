@@ -482,6 +482,20 @@
     (set (keep (fn [[id label]] (when (pairs (vec (take 2 (label-words label)))) id))
                items-map))))
 
+(def ^:private report-items
+  "How the titles of the items of Form 8-K began until 2004, by number. A 10-K
+   lists the reports filed in the last quarter with their items."
+  {"1" #"(?i)^\W*changes? in control"
+   "2" #"(?i)^\W*acquisitions? or dispositions? of assets"
+   "3" #"(?i)^\W*bankruptcy or receivership"
+   "4" #"(?i)^\W*changes? in (?:the )?registrant['’]?s['’]? certifying"
+   "5" #"(?i)^\W*other events"
+   "6" #"(?i)^\W*resignations? of (?:the )?registrant"
+   "7" #"(?i)^\W*financial statements?\s?(?:,|and) .*exhibits"
+   "8" #"(?i)^\W*changes? in fiscal year"
+   "9" #"(?i)^\W*(?:regulation fd|sales of equity securities pursuant)"
+   "12" #"(?i)^\W*(?:disclosure of )?results of operations and financial condition"})
+
 (defn- tidy-headings
   "Leaves out the item headings that do not begin a section. headings are
    maps with :item-id, :title and, from HTML, :rank (see mark-tables), in
@@ -496,7 +510,11 @@
      heading with its own title or none: \"Item 1. Financial Statements\",
      taken over from a 10-Q, in the financial statements of a 10-K. Within
      the item it names it is dropped; elsewhere it stays, without an
-     :item-id, as the end of the section before it."
+     :item-id, as the end of the section before it.
+   - In a 10-K or 10-KSB, a heading with the title of an item of Form 8-K
+     (report-items), from a list of the reports filed: \"Item 5. Other
+     Events\", \"Item 7. Financial Statements and Exhibits\". It stays when
+     the item has no other heading."
   [headings items-map together?]
   (let [named (memoize #(named-items % items-map))
         own-word (memoize (fn [id] (some->> (items-map id) label-words first (re-find #"^.{1,6}"))))
@@ -505,12 +523,17 @@
                  (str/includes? (str/lower-case (str title)) w)))
         foreign? (fn [{:keys [item-id title] :as h}]
                    (and (items-map item-id) (not (own? h)) (seq (named title))))
+        report-item? (fn [{:keys [item-id title]}]
+                       (when-let [re (and (not (contains? items-map "I-1")) (report-items item-id))]
+                         (re-find re (str/replace (str title) #"\s+" " "))))
         has (fn [pred] (set (map :item-id (filter pred headings))))
         titled (has #(or (own? %) (str/blank? (:title %))))
+        usual (has (complement report-item?))
         goes-on? #(or (:continued? %) (continued? (:title %)))
         begun (has (complement goes-on?))
         [kept] (reduce (fn [[out current] {:keys [item-id title] :as h}]
                          (cond
+                           (and (report-item? h) (usual item-id)) [out current]
                            (and (titled item-id) (foreign? h))
                            (if (contains? (named title) current)
                              [out current]
@@ -868,6 +891,197 @@
                       {:item-id "1" :title "" :node-index node-index :body-start start :rank 2})))))
             (map vector part-headings (rest (iterate rest part-headings)))))))
 
+(declare title-case?)
+
+(defn- title-of-item
+  "The id of the 10-K item that a text is the title of, and nothing more: the
+   heading \"RISK FACTORS\" of a filing that does not write \"Item 1A.\" before
+   it. For Item 1 the text must be \"Business\" alone, since many headings begin
+   with that word."
+  [s]
+  (let [s (str/trim (str/replace s #"\s+" " "))]
+    (when (and (< 3 (count s) 170)
+               (title-case? s)
+               (not (re-find #"\p{Ll}{2}[.;:]\s+\p{L}|\d\s*$" s)))
+      (when-let [id (titled-item s)]
+        (when (or (not= "1" id) (re-matches business-title s))
+          id)))))
+
+(defn- title-words
+  "The words of a title in lower case, to compare titles: without \"the\" and
+   the possessive, and with one word for the owners of the company."
+  [s]
+  (->> (-> (str/lower-case (str s))
+           (str/replace #"['’]s\b" "")
+           (str/replace #"shareholder|shareowner|stockholder" "stockholder"))
+       (re-seq #"[a-z]+")
+       (remove #{"the"})
+       vec))
+
+(def ^:private long-titles
+  "The full titles of items that often run over two lines, of any year and
+   form, as their words (title-words)."
+  (mapv title-words
+        ["market for registrant's common equity, related stockholder matters and issuer purchases of equity securities"
+         "market for registrant's common equity and related stockholder matters"
+         "market for common equity and related stockholder matters"
+         "management's discussion and analysis of financial condition and results of operations"
+         "management's discussion and analysis of results of operations and financial condition"
+         "management's discussion and analysis or plan of operation"
+         "quantitative and qualitative disclosures about market risk"
+         "changes in and disagreements with accountants on accounting and financial disclosure"
+         "directors, executive officers and corporate governance"
+         "directors and executive officers of the registrant"
+         "directors, executive officers, promoters and control persons; compliance with section 16(a) of the exchange act"
+         "security ownership of certain beneficial owners and management and related stockholder matters"
+         "certain relationships and related transactions, and director independence"
+         "exhibits, financial statement schedules, and reports on form 8-k"
+         "unregistered sales of equity securities and use of proceeds"
+         "submission of matters to a vote of security holders"]))
+
+(defn- continues-title?
+  "True when line is the next line of a title: with the last two words of the
+   title, its words stand next to each other in one of the long-titles
+   (\"RELATED STOCKHOLDER\" / \"MATTERS\")."
+  [title line]
+  (let [before (take-last 2 (title-words title))
+        run (concat before (title-words line))]
+    (boolean (and (< (count line) 120)
+                  (= 2 (count before))
+                  (< 2 (count run))
+                  (some (fn [words] (some #(= run %) (partition (count run) 1 words)))
+                        long-titles)))))
+
+(defn- text-size
+  "The number of characters of text in the nodes from start to end, counted up
+   to limit."
+  [flat-nodes start end limit]
+  (reduce (fn [n i]
+            (let [node (nth flat-nodes i)]
+              (cond
+                (<= limit n) (reduced n)
+                (string? node) (+ n (count (str/trim node)))
+                :else n)))
+          0 (range start end)))
+
+(defn- longest-in-order
+  "The longest run of headings whose items follow each other in the order of
+   the form, as a vector, for each heading that such a run can begin with, in
+   document order. After a heading comes the first later one that keeps the run
+   as long as it can be, so a heading that stands again further down, within
+   its section, does not count."
+  [headings]
+  (let [headings (vec headings)
+        n (count headings)
+        order (mapv (comp item-order :item-id) headings)
+        after? (fn [i j] (neg? (compare (order i) (order j))))
+        ;; the length of the longest run that begins at each heading
+        length (reduce (fn [length i]
+                         (assoc length i (inc (reduce max 0 (for [j (range (inc i) n) :when (after? i j)]
+                                                              (length j))))))
+                       (vec (repeat n 0))
+                       (range (dec n) -1 -1))
+        longest (reduce max 0 length)]
+    (for [start (range n) :when (= longest (length start))]
+      (loop [run [(headings start)], i start]
+        (if-let [j (first (filter #(and (after? i %) (= (length %) (dec (length i)))) (range (inc i) n)))]
+          (recur (conj run (headings j)) j)
+          run)))))
+
+(defn- title-headings
+  "The boundaries of a 10-K whose headings are the titles of the items alone,
+   \"BUSINESS\", \"RISK FACTORS\", \"PROPERTIES\", without \"Item\" and a number:
+   short elements that are such a title (title-of-item), the longest run of
+   them in the order of the items. A table of contents is such a run too, so
+   half of the sections must have 300 characters of text, and the first run
+   that does counts. nil when there are fewer than five."
+  [flat-nodes]
+  (let [end-of #(+ % (subtree-node-count (nth flat-nodes %)))
+        candidates (reduce (fn [out [idx node]]
+                             (let [prev (peek out)]
+                               (if (and (map? node)
+                                        (or (heading-tags (:tag node)) (inline-tags (:tag node)))
+                                        ;; not an element within the heading before
+                                        (not (and prev (< idx (:body-start prev)))))
+                                 (let [whole (leading-text node 200)]
+                                   (if-let [id (title-of-item whole)]
+                                     (let [title (str/trim (str/replace whole #"\s+" " "))
+                                           ;; the second line of the title, in an element of its own
+                                           below (first (filter #(let [node (nth flat-nodes %)]
+                                                                   (and (string? node) (not (str/blank? (text/node-text node)))))
+                                                                (range (end-of idx) (min (count flat-nodes) (+ (end-of idx) 30)))))
+                                           line (some->> below (nth flat-nodes) text/node-text str/trim)
+                                           more? (and line (continues-title? title line))]
+                                       (conj out {:item-id id
+                                                  :title (clean-title (str/replace (cond-> title more? (str " " line)) #"\s+" " "))
+                                                  :node-index idx
+                                                  :body-start (if more? (inc below) (end-of idx))
+                                                  :rank 2}))
+                                     out))
+                                 out)))
+                           []
+                           (map-indexed vector flat-nodes))
+        enough? (fn [run]
+                  (and (<= 5 (count run))
+                       (<= (count run)
+                           (* 2 (count (filter (fn [[a b]]
+                                                 (<= 300 (text-size flat-nodes (:body-start a)
+                                                                    (:node-index b (count flat-nodes)) 300)))
+                                               (partition-all 2 1 run)))))))]
+    (first (filter enough? (longest-in-order candidates)))))
+
+(def ^:private bracket-heading
+  "A heading with the item behind its title: \"Risk Factors (Item 1A)\". Group
+   1 is the title, group 2 the number."
+  #"(?i)^(\S.{2,160}?)\s*\((?:part\s+[IVX]+\s*,?\s*)?item\s+(\d{1,2}[A-C]?)\)$")
+
+(defn- bracket-headings
+  "The boundaries of a filing that names the item behind the title of each
+   heading, \"Management's Discussion and Analysis of Financial Condition and
+   Results of Operations (Item 2)\": short elements that are such a heading and
+   have the title of the item, the last one of each item, since the table of
+   contents has them too. With parts? the PART headings count as in
+   find-item-boundaries. nil when there are fewer than three."
+  [flat-nodes {:keys [parts? items-map]}]
+  (let [end-of #(+ % (subtree-node-count (nth flat-nodes %)))
+        found (:out
+               (reduce (fn [{:keys [part out] :as acc} [idx node]]
+                         (let [prev (peek out)
+                               ;; an element within the heading before: the innermost one counts,
+                               ;; since the one around it may begin with a link to the contents
+                               inside? (and prev (< idx (:body-start prev)))
+                               acc (cond-> acc inside? (update :out pop))]
+                           (if-not (and (map? node)
+                                        (or (heading-tags (:tag node)) (inline-tags (:tag node))))
+                             (cond-> acc inside? (update :out conj prev))
+                             (let [whole (str/trim (str/replace (leading-text node 200) #"\s+" " "))
+                                   [_ title number] (re-find bracket-heading whole)
+                                   item-id (when number
+                                             (cond-> (normalize-item-id number) parts? (with-part part)))
+                                   part-m (when (< (count whole) 100) (re-find part-pattern whole))]
+                               (cond
+                                 (and item-id (own-title? item-id title items-map))
+                                 (update acc :out conj {:item-id item-id
+                                                        :title (clean-title title)
+                                                        :node-index idx
+                                                        :body-start (end-of idx)
+                                                        :rank 2})
+                                 inside? (update acc :out conj prev)
+                                 part-m (assoc acc :part (str/upper-case (nth part-m 1)))
+                                 :else acc)))))
+                       {:part nil :out []}
+                       (map-indexed vector flat-nodes)))
+        last-of-each (vals (reduce (fn [m h] (assoc m (:item-id h) h)) {} found))]
+    (when (<= 3 (count last-of-each))
+      (sort-by :node-index last-of-each))))
+
+(defn- contents-only?
+  "True when the boundaries are the entries of a table of contents, or there
+   are none: every section but the last has under 150 characters of text."
+  [boundaries flat-nodes]
+  (every? (fn [[a b]] (< (text-size flat-nodes (:body-start a) (:node-index b) 150) 150))
+          (partition 2 1 boundaries)))
+
 (defn- find-item-boundaries
   "Returns a seq of {:item-id :title :node-index :body-start} sorted by
    :node-index. Page headers and headings with another item's title do not
@@ -899,7 +1113,10 @@
    usual one and :original-id that of the filing (see renumbering). With :pieces,
    the text pieces of the nodes, mentions of an item or part within a sentence
    are left out (see within-sentence?). In a 10-K or 10-KSB without a heading
-   for Item 1, the item begins at the PART I heading (see part-one-item)."
+   for Item 1, the item begins at the PART I heading (see part-one-item). In
+   a filing with no heading of an item outside its table of contents, the
+   headings may have the item behind the title (see bracket-headings), or, in a
+   10-K, be the titles of the items alone (see title-headings)."
   ([flat-nodes] (find-item-boundaries flat-nodes {}))
   ([flat-nodes {:keys [parts? items-map pieces]}]
    (let [{candidates :out part-headings :parts}
@@ -995,10 +1212,17 @@
                          (concat ends)
                          (sort-by :node-index))
          part-one (when (and (not parts?) (contains? items-map "1") (contains? items-map "2"))
-                    (part-one-item boundaries part-headings flat-nodes))]
-     (if part-one
-       (sort-by :node-index (conj (remove #(= "1" (:item-id %)) boundaries) part-one))
-       boundaries))))
+                    (part-one-item boundaries part-headings flat-nodes))
+         contents-only? (delay (contents-only? boundaries flat-nodes))
+         bracketed (when (and (seq items-map) @contents-only?)
+                     (bracket-headings flat-nodes {:parts? parts? :items-map items-map}))
+         titled (when (and (not bracketed) (= items-10k items-map) @contents-only?)
+                  (title-headings flat-nodes))]
+     (cond
+       bracketed bracketed
+       titled titled
+       part-one (sort-by :node-index (conj (remove #(= "1" (:item-id %)) boundaries) part-one))
+       :else boundaries))))
 
 (defn- prose-positions
   "The positions in the flat node sequence of the text pieces in table rows
@@ -1109,7 +1333,8 @@
 (defn- more-title
   "The text at pos in s, white space included, that continues title, or nil:
    the rest of a word, what a title that stops in the middle needs, missing
-   words of the item's label, or a second line in lower case."
+   words of the item's label, the next words of its full title
+   (continues-title?), or a second line in lower case."
   [s pos title label]
   (let [line (line-at s pos)
         known #(count (filter (set (label-words %)) (distinct (label-words label))))]
@@ -1120,6 +1345,7 @@
                      (not (re-find #"[.:]$" title))
                      (not (str/starts-with? part "("))
                      (or (and (dangling? title) (or (title-case? part) (re-find #"^\p{Ll}" part)))
+                         (continues-title? title part)
                          (and (not (str/includes? space "\n\n"))
                               (or (re-find #"^\p{Ll}{2,}\s" part)
                                   (and (title-case? part) (> (known (str title " " part)) (known title)))))))
@@ -1835,6 +2061,11 @@
    A 10-K without a heading for Item 1, which goes from \"PART I\" straight to
    the text, has the item from there to Item 1A; its :title is blank unless the
    filing writes \"Business\" there.
+
+   A 10-K whose headings are the titles of the items alone (\"BUSINESS\",
+   \"RISK FACTORS\"), and a filing that names the item behind the title
+   (\"Risk Factors (Item 1A)\"), are read by those headings when there are no
+   others.
 
    10-Q item ids carry their part: \"I-1\" ... \"I-4\", \"II-1\" ... \"II-6\"
    (\"I-2\" is MD&A, \"II-1A\" Risk Factors). User-supplied ids are

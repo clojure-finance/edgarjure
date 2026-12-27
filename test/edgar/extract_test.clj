@@ -1437,3 +1437,113 @@ Operating income improved year over year.")
         (is (= "Body." (get-in (edn/read-string (slurp (str dir "/0000000000-25-000001.edn")))
                                ["1" :text]))))
       (finally (fs/delete-tree dir)))))
+
+;;; ---------------------------------------------------------------------------
+;;; Headings without "Item" before the title, titles over two lines
+;;; ---------------------------------------------------------------------------
+
+(deftest titles-as-headings-test
+  (let [toc (str "<table><tr><td>Item 1. Business</td><td>3</td></tr><tr><td>Item 1A. Risk Factors</td><td>9</td></tr>"
+                 "<tr><td>Item 2. Properties</td><td>12</td></tr><tr><td>Item 3. Legal Proceedings</td><td>12</td></tr>"
+                 "<tr><td>Item 7. Management's Discussion and Analysis</td><td>14</td></tr>"
+                 "<tr><td>Item 8. Financial Statements and Supplementary Data</td><td>30</td></tr></table>")
+        long-text (fn [s] (str/join (repeat 10 (str "<p>" s "</p>"))))
+        body (str "<p>PART I</p><p>BUSINESS</p>" (long-text "We make widgets of many kinds and sell them.")
+                  "<p><b>RISK FACTORS</b></p>" (long-text "It may rain on our widgets for a long time.")
+                  "<p>PROPERTIES</p><p>One plant.</p>"
+                  "<p>LEGAL PROCEEDINGS</p><p>None.</p>"
+                  "<p>MANAGEMENT’S DISCUSSION AND ANALYSIS OF FINANCIAL</p><p>CONDITION AND RESULTS OF OPERATIONS</p>"
+                  (long-text "Sales of widgets went up, and so did their cost.")
+                  "<p>Legal Proceedings</p><p>See above.</p>"
+                  "<p>FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA</p><p>REPORT OF THE AUDITORS</p>"
+                  (long-text "The balance sheet of the widget maker is fine."))]
+    (testing "First M&F 2008: the body has the titles alone, the contents write \"Item\""
+      (let [items (items-of (html toc body))]
+        (is (= ["1" "1A" "2" "3" "7" "8"] (sort-by #(#'extract/item-order %) (keys items))))
+        (is (= "BUSINESS" (first (items "1"))))
+        (is (str/starts-with? (second (items "1")) "We make widgets"))
+        (is (= ["PROPERTIES" "One plant."] (items "2")))
+        (is (= ["LEGAL PROCEEDINGS" "None."] (items "3")) "the one in place, not the one within Item 7")
+        (testing "a title over two elements"
+          (is (= "MANAGEMENT’S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS" (first (items "7"))))
+          (is (str/starts-with? (second (items "7")) "Sales of widgets")))
+        (is (str/starts-with? (second (items "8")) "REPORT OF THE AUDITORS"))))
+    (testing "U.S. Home Systems 2008: the contents have no \"Item\" either"
+      (let [toc (str "<p>BUSINESS 1</p><p>RISK FACTORS 9</p><p>PROPERTIES 12</p><p>LEGAL PROCEEDINGS 12</p>"
+                     "<p>MANAGEMENT’S DISCUSSION AND ANALYSIS 14</p><p>FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA 30</p>")
+            items (items-of (html toc body))]
+        (is (= 6 (count items)))
+        (is (str/starts-with? (second (items "1A")) "It may rain"))))
+    (testing "not when the filing has item headings"
+      (let [items (items-of (html "<p>Item 1. Business</p>" (long-text "We make widgets.")
+                                  "<p>RISK FACTORS</p>" (long-text "Rain.")
+                                  "<p>Item 2. Properties</p><p>One plant.</p>"))]
+        (is (= #{"1" "2"} (set (keys items))))))
+    (testing "nor from a table of contents alone"
+      (is (= {} (items-of (html "<p>BUSINESS</p><p>RISK FACTORS</p><p>PROPERTIES</p><p>LEGAL PROCEEDINGS</p>"
+                                "<p>SELECTED FINANCIAL DATA</p><p>CONTROLS AND PROCEDURES</p>"
+                                (long-text "We make widgets."))))))))
+
+(deftest item-behind-the-title-test
+  (testing "Fifth Third 2026: \"Risk Factors (Item 1A)\""
+    (let [toc (str "<table><tr><td>Part I. Financial Information</td></tr>"
+                   "<tr><td>Management’s Discussion and Analysis of Financial Condition and Results of Operations (Item 2)</td><td>3</td></tr>"
+                   "<tr><td>Controls and Procedures (Item 4)</td><td>50</td></tr>"
+                   "<tr><td>Financial Statements and Notes (Item 1)</td><td>51</td></tr>"
+                   "<tr><td>Part II. Other Information</td></tr>"
+                   "<tr><td>Legal Proceedings (Item 1)</td><td>121</td></tr><tr><td>Exhibits (Item 6)</td><td>122</td></tr></table>")
+          items (items-of (html toc
+                                "<p>PART I. FINANCIAL INFORMATION</p>"
+                                "<div><a href=\"#toc\">Contents</a><p><b>Management’s Discussion and Analysis of Financial Condition and Results of Operations (Item 2)</b></p></div>"
+                                "<p>Loans grew.</p>"
+                                "<p>Controls and Procedures (Item 4)</p><p>Effective.</p>"
+                                "<p>Financial Statements and Notes (Item 1)</p><p>Balance sheet.</p>"
+                                "<p>PART II. OTHER INFORMATION</p>"
+                                "<p>Legal Proceedings (Item 1)</p><p>See Note 16 (Item 1).</p>"
+                                "<p>Exhibits (Item 6)</p><p>31.1 Certification</p>")
+                          :form "10-Q")]
+      (is (= {"I-2" ["Management’s Discussion and Analysis of Financial Condition and Results of Operations" "Loans grew."]
+              "I-4" ["Controls and Procedures" "Effective."]
+              "I-1" ["Financial Statements and Notes" "Balance sheet."]
+              "II-1" ["Legal Proceedings" "See Note 16 (Item 1)."]
+              "II-6" ["Exhibits" "31.1 Certification"]}
+             items)))))
+
+(deftest title-over-two-lines-test
+  (testing "MAXXAM 2002: the last word of the title on a line of its own"
+    (let [items (#'extract/extract-items-text
+                 (str "ITEM 5.     MARKET FOR REGISTRANT'S COMMON EQUITY AND RELATED STOCKHOLDER\n"
+                      "            MATTERS\n\n      The Company's common stock is listed.\n\n"
+                      "ITEM 7.     MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS\n\n"
+                      "            OF OPERATIONS\n\n      Sales went up.\n\n"
+                      "ITEM 8.     FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA\n\n"
+                      "            RESULTS OF OPERATIONS\n\n      See below.\n")
+                 #{"5" "7" "8"} {:items-map extract/items-10k})]
+      (is (= "MARKET FOR REGISTRANT'S COMMON EQUITY AND RELATED STOCKHOLDER MATTERS" (get-in items ["5" :title])))
+      (is (= "The Company's common stock is listed." (get-in items ["5" :text])))
+      (is (= "MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATIONS" (get-in items ["7" :title])))
+      (is (= "Sales went up." (get-in items ["7" :text])))
+      (testing "a subheading that is no part of the title stays in the text"
+        (is (= "FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA" (get-in items ["8" :title])))
+        (is (str/starts-with? (get-in items ["8" :text]) "RESULTS OF OPERATIONS"))))))
+
+(deftest items-of-form-8k-in-a-list-of-reports-test
+  (testing "\"Item 7. Financial Statements and Exhibits\" of an 8-K does not end Item 14"
+    (let [items (#'extract/extract-items-text
+                 (str "ITEM 7. MANAGEMENT'S DISCUSSION AND ANALYSIS\n\nSales went up.\n\n"
+                      "ITEM 8. FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA\n\nSee the index.\n\n"
+                      "ITEM 14. EXHIBITS, FINANCIAL STATEMENT SCHEDULES AND REPORTS ON FORM 8-K\n\n"
+                      "(b) Reports on Form 8-K\n\nA report dated October 2, 1995:\n\n"
+                      "Item 7. Financial Statements and Exhibits\n\n(c) Exhibits\n\n3.1 Bylaws\n")
+                 #{"7" "8" "14"} {:items-map extract/items-10k})]
+      (is (= "Sales went up." (get-in items ["7" :text])))
+      (is (str/ends-with? (get-in items ["14" :text]) "3.1 Bylaws"))))
+  (testing "nor does another item of an 8-K, which stays when the item has no other heading"
+    (let [text (fn [& lines] (str/join "\n\n" lines))
+          body ["ITEM 14. EXHIBITS AND REPORTS ON FORM 8-K" "(b) Reports on Form 8-K" "Item 5. Other Events" "(c) Exhibits"]
+          extract #(#'extract/extract-items-text % #{"5" "14"} {:items-map extract/items-10k})
+          with-item-5 (extract (apply text "ITEM 5. MARKET FOR REGISTRANT'S COMMON EQUITY" "Listed." body))
+          without (extract (apply text body))]
+      (is (= "Listed." (get-in with-item-5 ["5" :text])))
+      (is (str/ends-with? (get-in with-item-5 ["14" :text]) "(c) Exhibits"))
+      (is (= "(c) Exhibits" (get-in without ["5" :text]))))))
