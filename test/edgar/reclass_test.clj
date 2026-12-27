@@ -417,13 +417,26 @@
     (is (= 190.0 (v "CHE (Compustat)")) "cash + short-term investments")))
 
 (deftest compustat-balance-guards-test
-  (testing "RECT copies a total-receivables concept unchanged"
+  (testing "RECT is a total-receivables concept plus the tax refund, without the parts"
     (let [rows [(irow "Accounts Receivable" 250.0 {:concept "ReceivablesNetCurrent"})
-                (irow "Income Taxes Receivable" 5.0 {:concept "IncomeTaxesReceivable"})]
+                (irow "Income Taxes Receivable" 5.0 {:concept "IncomeTaxesReceivable"})
+                (irow "Nontrade Receivables" 30.0 {:concept "NontradeReceivablesCurrent"})
+                (irow "Contract Assets (Current)" 20.0
+                      {:concept "ContractWithCustomerAssetNetCurrent"})]
           rect (->> (reclass/apply-ruleset rows [] reclass/compustat-balance-ruleset)
                     (filter #(= "RECT (Compustat)" (:line-item %))) first)]
-      (is (= 250.0 (:val rect)))
+      (is (= 255.0 (:val rect)))
       (is (= :rect-total (:rule rect)))))
+  (testing "RECT of trade receivables adds contract assets and related-party receivables"
+    (let [rows [(irow "Accounts Receivable" 200.0 {:concept "AccountsReceivableNetCurrent"})
+                (irow "Contract Assets (Current)" 20.0
+                      {:concept "ContractWithCustomerAssetNetCurrent"})
+                (irow "Related Party Receivables (Current)" 7.0
+                      {:concept "DueFromRelatedPartiesCurrent"})]
+          rect (->> (reclass/apply-ruleset rows [] reclass/compustat-balance-ruleset)
+                    (filter #(= "RECT (Compustat)" (:line-item %))) first)]
+      (is (= 227.0 (:val rect)))
+      (is (= :rect-components (:rule rect)))))
   (testing "DLTT subtracts the current portion from a combined LongTermDebt tag"
     (let [rows [(irow "Long-Term Debt" 500.0 {:concept "LongTermDebt"})
                 (irow "Current Portion of Long-Term Debt" 50.0
@@ -587,6 +600,56 @@
     (is (= 310.0 (v "OIBDP (Compustat)")) "OIADP + D&A")
     (testing "no excise taxes tagged -> Revenue (Compustat) is the revenue as tagged"
       (is (= 1000.0 (v "Revenue (Compustat)"))))))
+
+(deftest compustat-operating-expense-rules-test
+  (let [run (fn [rows aux]
+              (let [result (vec (reclass/apply-ruleset rows aux reclass/compustat-income-ruleset))]
+                (fn [li] ((juxt :val :rule) (first (filter #(= li (:line-item %)) result))))))
+        aux [(row "D&A" 40.0)]]
+    (testing "the filer's total of costs and expenses wins over COGS + XSGA"
+      (let [v (run [(row "Revenue" 1000.0 {:concept "Revenues"})
+                    (row "Cost of Revenue" 600.0 {:concept "CostOfRevenue"})
+                    (row "SG&A Expense" 100.0 {:concept "SellingGeneralAndAdministrativeExpense"})
+                    (row "Total Costs and Expenses" 790.0 {:concept "CostsAndExpenses"})
+                    (row "Restructuring Charges" 20.0 {:concept "RestructuringCharges"})]
+                   aux)]
+        (is (= [730.0 :xopr-total-costs] (v "XOPR (Compustat)")) "790 - 40 D&A - 20 charges")
+        (is (= [560.0 :cogs-ex-da] (v "COGS (Compustat)")) "the tagged cost line stays")))
+    (testing "no cost-of-revenue line: COGS is what is left of XOPR after XSGA"
+      (let [v (run [(row "Revenue" 1000.0 {:concept "Revenues"})
+                    (row "SG&A Expense" 100.0 {:concept "SellingGeneralAndAdministrativeExpense"})
+                    (row "Total Costs and Expenses" 790.0 {:concept "CostsAndExpenses"})]
+                   aux)]
+        (is (= [750.0 :xopr-total-costs] (v "XOPR (Compustat)")))
+        (is (= [650.0 :cogs-residual] (v "COGS (Compustat)")))
+        (is (= [350.0 :gross-profit-net-revenue] (v "Gross Profit (Compustat)")))))
+    (testing "a cost line smaller than DP is a part: the residual takes over"
+      (let [v (run [(row "Cost of Revenue" 30.0 {:concept "CostOfRevenue"})
+                    (row "SG&A Expense" 100.0 {:concept "SellingGeneralAndAdministrativeExpense"})
+                    (row "Total Costs and Expenses" 790.0 {:concept "CostsAndExpenses"})]
+                   aux)]
+        (is (= [650.0 :cogs-residual] (v "COGS (Compustat)")))))
+    (testing "neither a cost line nor a total: XOPR from operating income"
+      (let [v (run [(row "Revenue" 1000.0 {:concept "Revenues"})
+                    (row "SG&A Expense" 100.0 {:concept "SellingGeneralAndAdministrativeExpense"})
+                    (row "Operating Income" 250.0 {:concept "OperatingIncomeLoss"})
+                    (row "Restructuring Charges" 20.0 {:concept "RestructuringCharges"})]
+                   aux)]
+        (is (= [310.0 :oibdp] (v "OIBDP (Compustat)")) "250 + 20 + 40")
+        (is (= [690.0 :xopr-from-operating-income] (v "XOPR (Compustat)")))
+        (is (= [590.0 :cogs-residual] (v "COGS (Compustat)")))))
+    (testing "expenses by nature, no SG&A line: COGS equals XOPR"
+      (let [v (run [(row "Total Costs and Expenses" 790.0 {:concept "CostsAndExpenses"})] aux)]
+        (is (= [750.0 :cogs-total-costs] (v "COGS (Compustat)")))
+        (is (= [750.0 :xopr-total-costs] (v "XOPR (Compustat)")))))
+    (testing "a cost line tagged as excluding D&A is COGS as it stands"
+      (let [v (run [(row "Cost of Revenue" 600.0 {:concept "CostOfRevenue"})
+                    (row "Cost of Revenue (Excluding D&A)" 570.0
+                         {:concept "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization"})
+                    (row "SG&A Expense" 100.0 {:concept "SellingGeneralAndAdministrativeExpense"})]
+                   aux)]
+        (is (= [570.0 :cogs-tagged-ex-da] (v "COGS (Compustat)")))
+        (is (= [670.0 :xopr] (v "XOPR (Compustat)")))))))
 
 (deftest compustat-dp-components-preference-test
   ;; modeled on AMZN FY2023 (verified live): cash-flow D&A 48663 includes

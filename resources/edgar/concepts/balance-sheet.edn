@@ -1,7 +1,7 @@
 {:statement :balance-sheet
  :industry :standard
  :taxonomy "us-gaap"
- :version "2026-10-15"
+ :version "2026-12-27"
  :notes "Concept fallback chains for the balance sheet (instant observations).
 2026-07-31: added component line items for the Compustat balance-sheet
 reclassification rules (AOCI, redeemable NCI/preferred, finance leases,
@@ -31,10 +31,20 @@ components instead of the old first-match fallback."
   {:label "Accounts Receivable"
    :concepts ["AccountsReceivableNetCurrent"
               "ReceivablesNetCurrent"
-              "AccountsNotesAndLoansReceivableNetCurrent"]}
+              "AccountsNotesAndLoansReceivableNetCurrent"
+              "AccountsAndOtherReceivablesNetCurrent"
+              "AccountsReceivableNet"
+              "AccountsAndNotesReceivableNet"]}
   {:label "Nontrade Receivables"
    :concepts ["NontradeReceivablesCurrent"
-              "OtherReceivablesNetCurrent"]}
+              "OtherReceivablesNetCurrent"
+              "NontradeReceivables"]}
+  {:label "Related Party Receivables (Current)"
+   :concepts ["DueFromRelatedPartiesCurrent"
+              "AccountsReceivableRelatedPartiesCurrent"
+              "DueFromAffiliateCurrent"]}
+  {:label "Contract Assets (Current)"
+   :concepts ["ContractWithCustomerAssetNetCurrent"]}
   {:label "Notes and Loans Receivable (Current)"
    :concepts ["NotesAndLoansReceivableNetCurrent"]}
   {:label "Income Taxes Receivable"

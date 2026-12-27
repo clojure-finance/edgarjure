@@ -1,7 +1,7 @@
 {:statement :income-statement
  :industry :standard
  :taxonomy "us-gaap"
- :version "2026-10-15"
+ :version "2026-12-27"
  :notes "Concept fallback chains for standard industrial filers. Each line item lists candidate XBRL concepts tried in order; the first present in the company's facts wins per period. A chain only groups concepts with the same sign convention: OtherCostAndExpenseOperating (positive = expense) and OtherOperatingIncomeExpenseNet (positive = income) are separate line items."
  :line-items
  [{:label "Revenue"
@@ -14,6 +14,10 @@
    :concepts ["CostOfRevenue"
               "CostOfGoodsSold"
               "CostOfGoodsAndServicesSold"]}
+  {:label "Cost of Revenue (Excluding D&A)"
+   :concepts ["CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization"
+              "CostOfGoodsSoldExcludingDepreciationDepletionAndAmortization"
+              "CostOfServicesExcludingDepreciationDepletionAndAmortization"]}
   {:label "Gross Profit"
    :concepts ["GrossProfit"]}
   {:label "Operating Expenses"

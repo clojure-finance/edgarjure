@@ -1,24 +1,24 @@
 {:ruleset :compustat
  :statement :income
  :taxonomy "us-gaap"
- :version "2026-10-20"
+ :version "2026-12-27"
  :validation
  {:measured "2026-12-27"
   :tolerance 0.01
-  :firms 415
+  :firms 484
   :period-end-years [2009 2026]
   :sample "Randomly drawn US companies with total assets of USD 1 billion or more in some year, without financial companies and utilities; annual values of a licensed Compustat extract, each compared with the value first reported in a 10-K, FSDS off. The rules were written with a part of these companies in view."
   :targets
-  {"DP (Compustat)" {:rate 0.68 :n 5063 :no-value 244}
-   "COGS (Compustat)" {:rate 0.34 :n 5030 :no-value 1471}
-   "XSGA (Compustat)" {:rate 0.37 :n 4762 :no-value 512}
-   "Revenue (Compustat)" {:rate 0.87 :n 5025 :no-value 409}
-   "Gross Profit (Compustat)" {:rate 0.28 :n 5030 :no-value 1499}
-   "XOPR (Compustat)" {:rate 0.28 :n 5079 :no-value 1660}
-   "Special Items (Compustat)" {:rate 0.06 :n 4220 :no-value 1710}
-   "OIADP (Compustat)" {:rate 0.29 :n 5079 :no-value 721}
-   "OIBDP (Compustat)" {:rate 0.28 :n 5077 :no-value 749}
-   "XRD (Compustat)" {:rate 0.81 :n 2568 :no-value 355}}}
+  {"DP (Compustat)" {:rate 0.68 :n 5945 :no-value 303}
+   "COGS (Compustat)" {:rate 0.42 :n 5912 :no-value 742}
+   "XSGA (Compustat)" {:rate 0.35 :n 5584 :no-value 622}
+   "Revenue (Compustat)" {:rate 0.87 :n 5907 :no-value 471}
+   "Gross Profit (Compustat)" {:rate 0.34 :n 5912 :no-value 819}
+   "Special Items (Compustat)" {:rate 0.06 :n 4983 :no-value 1988}
+   "XOPR (Compustat)" {:rate 0.44 :n 5963 :no-value 584}
+   "OIADP (Compustat)" {:rate 0.28 :n 5963 :no-value 800}
+   "OIBDP (Compustat)" {:rate 0.28 :n 5961 :no-value 837}
+   "XRD (Compustat)" {:rate 0.79 :n 3040 :no-value 471}}}
  :notes "Reclassification rules approximating Compustat income statement item
 definitions, as an independent empirical approximation computed from public
 SEC filings only. Developed and checked against a licensed Compustat annual extract
@@ -62,7 +62,7 @@ which Compustat folds into XSGA/XRD, are extension tags invisible here)."
  :rules
  [{:id :dp-components
    :target "DP (Compustat)"
-   :match-rate {:rate 0.73 :n 3358}
+   :match-rate {:rate 0.73 :n 3990}
    :compustat "DP"
    :formula [:+ "Depreciation" [:opt "Amortization of Intangibles"]]
    :guards [[:at-least [:+ "Depreciation" [:opt "Amortization of Intangibles"]]
@@ -82,7 +82,7 @@ fragment - less than half of any combined D&A tag the filer reports (UPS
 FY2019 tags Depreciation 212M against D&A 2.36B)."}
   {:id :dp-largest-tag
    :target "DP (Compustat)"
-   :match-rate {:rate 0.68 :n 1461}
+   :match-rate {:rate 0.69 :n 1652}
    :compustat "DP"
    :formula [:max "DepreciationDepletionAndAmortization" "DepreciationAndAmortization"
              "DepreciationAmortizationAndAccretionNet"]
@@ -119,6 +119,18 @@ lines and stay out."}
    :guards [[:present "ExplorationExpense"]]
    :notes "Same construction for filers tagging purchases as
 CostOfPurchasedOilAndGas (outside the Cost of Revenue chain)."}
+  {:id :cogs-tagged-ex-da
+   :target "COGS (Compustat)"
+   :match-rate {:rate 0.57 :n 311}
+   :compustat "COGS"
+   :formula [:= "Cost of Revenue (Excluding D&A)"]
+   :notes "A filer that presents its cost of sales exclusive of depreciation
+and amortization tags it as such (CostOfGoodsAndServiceExcludingDepreciation-
+DepletionAndAmortization and its goods-only and services-only variants). That
+line is Compustat's COGS as it stands, and nothing is stripped from it.
+Preferred over :cogs-ex-da for the filers that tag both a cost of revenue and
+this line: of 61 such firm-years on the validation sample 33 are within 1%
+with this line and 15 with the stripped cost of revenue."}
   {:id :cogs-da-presented
    :target "COGS (Compustat)"
    :compustat "COGS"
@@ -130,7 +142,7 @@ stripping DP would double-count. The marker row is injected from FSDS pre.txt
 (only when the FSDS cache is enabled), so this rule never fires otherwise."}
   {:id :cogs-ex-da
    :target "COGS (Compustat)"
-   :match-rate {:rate 0.49 :n 3431}
+   :match-rate {:rate 0.50 :n 3968}
    :compustat "COGS"
    :formula [:- "Cost of Revenue" "DP (Compustat)"]
    :guards [[:lt "DP (Compustat)" "Cost of Revenue"]]
@@ -141,7 +153,7 @@ enabled, the D&A-on-CF-only placement signal is what licenses this strip;
 D&A-on-IS filers are caught by :cogs-da-presented above."}
   {:id :xsga-oil-gas
    :target "XSGA (Compustat)"
-   :match-rate {:rate 0.44 :n 27}
+   :match-rate {:rate 0.48 :n 27}
    :compustat "XSGA"
    :formula [:+ "SG&A Expense" "ExplorationExpense"]
    :notes "Integrated oil presentation: Compustat XSGA = SG&A + exploration
@@ -159,7 +171,7 @@ adding the tagged R&D amount would count it twice (PG, PEP: SG&A + R&D runs
 pre.txt and needs the FSDS cache; without it the rule below adds R&D."}
   {:id :xsga-plus-rd
    :target "XSGA (Compustat)"
-   :match-rate {:rate 0.42 :n 2863}
+   :match-rate {:rate 0.40 :n 3351}
    :compustat "XSGA"
    :formula [:+ "SG&A Expense" [:opt "R&D Expense"]]
    :notes "Compustat XSGA folds R&D into SG&A (XRD stays broken out separately as
@@ -167,7 +179,7 @@ its own item). 20% -> 42%. Caveat: filers that embed R&D in COGS and tag the
 notes value (e.g. HON) are over-added; not detectable from companyfacts."}
   {:id :xsga-components
    :target "XSGA (Compustat)"
-   :match-rate {:rate 0.42 :n 619}
+   :match-rate {:rate 0.41 :n 771}
    :compustat "XSGA"
    :formula [:+ "Selling and Marketing Expense" "General and Administrative Expense"
              [:opt "R&D Expense"]]
@@ -175,7 +187,7 @@ notes value (e.g. HON) are over-added; not detectable from companyfacts."}
 CSCO tag S&M and G&A separately)."}
   {:id :xsga-opex-lines
    :target "XSGA (Compustat)"
-   :match-rate {:rate 0.38 :n 741}
+   :match-rate {:rate 0.38 :n 813}
    :compustat "XSGA"
    :formula [:+ "General and Administrative Expense" [:opt "Marketing Expense"]
              [:opt "Fulfillment Expense"] [:opt "Technology and Content Expense"]
@@ -192,7 +204,7 @@ empirically Compustat XSGA leaves it out - adding it overshoots and
 subtracting it undershoots by the same amount (AMZN FY2018-2024)."}
   {:id :revt-incl-tax-ex-excise
    :target "Revenue (Compustat)"
-   :match-rate {:rate 0.84 :n 19}
+   :match-rate {:rate 0.88 :n 26}
    :compustat "REVT"
    :formula [:- "RevenueFromContractWithCustomerIncludingAssessedTax" "Excise Taxes"]
    :notes "Compustat REVT is net of excise taxes: a filer that tags its gross
@@ -202,7 +214,7 @@ be a total that also includes equity-affiliate and other income (CVX
 FY2016: 110215 - 6905 = 103310M exactly, where Revenues is 114472M)."}
   {:id :revt-oil-gas
    :target "Revenue (Compustat)"
-   :match-rate {:rate 1.00 :n 9}
+   :match-rate {:rate 0.89 :n 19}
    :compustat "REVT"
    :formula [:- "OilAndGasRevenue" [:opt "Excise Taxes"]]
    :guards [[:present "ExplorationExpense"]]
@@ -212,7 +224,7 @@ affiliates and other income that the filer's Revenues total includes. Exact
 for CVX FY2009-2015 (FY2009: 167402 - 8109 = 159293M)."}
   {:id :revt-ex-excise-gp-tieout
    :target "Revenue (Compustat)"
-   :match-rate {:rate 1.00 :n 3}
+   :match-rate {:rate 0.50 :n 6}
    :compustat "REVT"
    :formula [:- "Revenue" "Excise Taxes"]
    :guards [[:concept-in "Gross Profit" #{"GrossProfit"}]
@@ -227,7 +239,7 @@ reported GrossProfit 11.572B), which the concept-name guard below cannot
 see. Needs a reported GrossProfit tag and a tagged excise line."}
   {:id :revt-ex-excise
    :target "Revenue (Compustat)"
-   :match-rate {:rate 0.80 :n 15}
+   :match-rate {:rate 0.84 :n 19}
    :compustat "REVT"
    :formula [:- "Revenue" "Excise Taxes"]
    :guards [[:concept-not-in "Revenue"
@@ -241,28 +253,21 @@ mis-tagged revenue goes un-netted. Excise lines tagged outside the Excise
 Taxes chain (e.g. as a cost-of-revenue component) are not seen."}
   {:id :revt
    :target "Revenue (Compustat)"
-   :match-rate {:rate 0.95 :n 4570}
+   :match-rate {:rate 0.95 :n 5366}
    :compustat "REVT"
    :formula [:= "Revenue"]
    :notes "No excise netting applies: REVT is the Revenue line as tagged, so the
 item exists for every filer, not only excise filers."}
   {:id :gross-profit-net-revenue
    :target "Gross Profit (Compustat)"
-   :match-rate {:rate 0.40 :n 3531}
+   :match-rate {:rate 0.39 :n 5093}
    :compustat "REVT - COGS"
    :formula [:- "Revenue (Compustat)" "COGS (Compustat)"]
    :notes "Gross profit approximating Compustat's construction: REVT (excise-
 netted where that applies) less COGS before D&A."}
-  {:id :xopr
-   :target "XOPR (Compustat)"
-   :match-rate {:rate 0.41 :n 3291}
-   :compustat "XOPR"
-   :formula [:+ "COGS (Compustat)" "XSGA (Compustat)"]
-   :notes "Total operating expenses excluding D&A; Compustat's XOPR = COGS + XSGA
-identity. 43% within 1%."}
   {:id :special-items-combined-restructuring
    :target "Special Items (Compustat)"
-   :match-rate {:rate 0.10 :n 201}
+   :match-rate {:rate 0.09 :n 225}
    :compustat "SPI (operating portion)"
    :formula [:neg-sum "Restructuring Charges" "Goodwill Impairment"
              "Acquisition-Related Costs" "Litigation Settlement" "In-Process R&D"]
@@ -276,7 +281,7 @@ tags). No filer on the validation sample triggers this today (A/B measured
 identical, 2026-08-01), so the guard is pure protection."}
   {:id :special-items-aggregate-impairment
    :target "Special Items (Compustat)"
-   :match-rate {:rate 0.10 :n 534}
+   :match-rate {:rate 0.10 :n 641}
    :compustat "SPI (operating portion)"
    :formula [:neg-sum "Restructuring Charges" "Impairment Charges"
              "Acquisition-Related Costs" "Litigation Settlement" "In-Process R&D"]
@@ -294,7 +299,7 @@ than the aggregate cannot be inside it and falls through to the rule
 below."}
   {:id :special-items
    :target "Special Items (Compustat)"
-   :match-rate {:rate 0.11 :n 1775}
+   :match-rate {:rate 0.10 :n 2129}
    :compustat "SPI (operating portion)"
    :formula [:neg-sum "Restructuring Charges" "Impairment Charges" "Goodwill Impairment"
              "Acquisition-Related Costs" "Litigation Settlement" "In-Process R&D"]
@@ -305,7 +310,7 @@ items (divestiture gains etc.) are not. The combined-restructuring-tag
 double-count case is handled by the guarded rule above."}
   {:id :cogs-total-costs
    :target "COGS (Compustat)"
-   :match-rate {:rate 0.41 :n 128}
+   :match-rate {:rate 0.40 :n 145}
    :compustat "COGS"
    :formula [:+ "Total Costs and Expenses" [:neg "DP (Compustat)"]
              [:opt "Special Items (Compustat)"]]
@@ -318,20 +323,60 @@ Compustat puts all operating costs before D&A into COGS (XSGA stays empty,
 COGS = XOPR). Built from the reported total less DP and less the special-
 item charges inside it; placed after the special-items rules so the charge
 is known. UPS: 15 of 17 years within 1%."}
+  {:id :xopr-oil-gas
+   :target "XOPR (Compustat)"
+   :compustat "XOPR"
+   :formula [:+ "COGS (Compustat)" "XSGA (Compustat)"]
+   :guards [[:present "ExplorationExpense"] [:present "OperatingCostsAndExpenses"]
+            [:present "TaxesOther"]]
+   :notes "Integrated oil presentation: COGS and XSGA come from the rules made
+for it (:cogs-oil-gas, :xsga-oil-gas), and their sum is closer than the
+filer's total of costs and expenses, which also holds interest and other
+items (CVX: 6 of 17 years within 1% are lost with the total)."}
   {:id :xopr-total-costs
    :target "XOPR (Compustat)"
-   :match-rate {:rate 0.59 :n 128}
+   :match-rate {:rate 0.51 :n 1603}
    :compustat "XOPR"
    :formula [:+ "Total Costs and Expenses" [:neg "DP (Compustat)"]
              [:opt "Special Items (Compustat)"]]
-   :guards [[:absent "Cost of Revenue"] [:absent "SG&A Expense"]
-            [:absent "Selling and Marketing Expense"]
-            [:absent "General and Administrative Expense"]]
-   :notes "XOPR for the same presentation: equal to COGS, since there is no
-XSGA to add."}
+   :notes "XOPR from the filer's own total of costs and expenses, less DP and
+less the special-item charges inside it; placed after the special-items rules
+so the charge is known. Preferred over COGS + XSGA wherever the total is
+tagged: the sum misses every operating expense line that is neither cost of
+revenue nor SG&A. Of 804 firm-years on the validation sample that have both,
+421 are within 1% this way and 235 as COGS + XSGA. For filers presenting
+expenses by nature, without a cost-of-revenue and an SG&A line, it equals
+COGS (:cogs-total-costs)."}
+  {:id :xopr
+   :target "XOPR (Compustat)"
+   :match-rate {:rate 0.47 :n 3178}
+   :compustat "XOPR"
+   :formula [:+ "COGS (Compustat)" "XSGA (Compustat)"]
+   :notes "Total operating expenses excluding D&A as Compustat's XOPR = COGS +
+XSGA identity, for filers without a tagged total of costs and expenses."}
+  {:id :xopr-from-operating-income
+   :target "XOPR (Compustat)"
+   :match-rate {:rate 0.54 :n 598}
+   :compustat "XOPR = REVT - OIBDP"
+   :formula [:- "Revenue (Compustat)" "OIBDP (Compustat)"]
+   :notes "Filers with neither a cost-of-revenue line nor a total of costs and
+expenses, but with an operating income line: what lies between revenue and
+operating income before depreciation is the operating expense, Compustat's
+own identity read the other way round. It takes over the weaknesses of OIBDP:
+special items that are not tagged stay inside."}
+  {:id :cogs-residual
+   :target "COGS (Compustat)"
+   :match-rate {:rate 0.30 :n 746}
+   :compustat "COGS = XOPR - XSGA"
+   :formula [:- "XOPR (Compustat)" "XSGA (Compustat)"]
+   :guards [[:lt "XSGA (Compustat)" "XOPR (Compustat)"]]
+   :notes "Filers without a usable cost-of-revenue line (none tagged, or one
+that is smaller than DP and so only a part): the operating expenses that are
+not SG&A are cost of goods sold, as in Compustat's XOPR = COGS + XSGA. XOPR
+then comes from the total of costs and expenses or from operating income."}
   {:id :oiadp
    :target "OIADP (Compustat)"
-   :match-rate {:rate 0.34 :n 4314}
+   :match-rate {:rate 0.33 :n 5109}
    :compustat "OIADP"
    :formula [:- "Operating Income" [:opt "Special Items (Compustat)"]
              [:opt "Gain (Loss) on Sale of Assets"]]
@@ -351,19 +396,21 @@ zero-marginal-effect check). No recurrence gate (e.g. treating gains seen in
 three consecutive years as recurring) is implemented."}
   {:id :oiadp-bottom-up
    :target "OIADP (Compustat)"
-   :match-rate {:rate 0.27 :n 44}
+   :match-rate {:rate 0.30 :n 54}
    :compustat "OIADP"
    :formula [:- "Revenue (Compustat)" "XOPR (Compustat)" "DP (Compustat)"]
    :guards [[:absent "Operating Income"]
-            [:ties [:+ "XOPR (Compustat)" "DP (Compustat)"] "Total Costs and Expenses" 0.02]]
+            [:ties [:+ "COGS (Compustat)" "XSGA (Compustat)" "DP (Compustat)"]
+             "Total Costs and Expenses" 0.02]]
    :notes "Filers that report no operating income line (e.g. CVX): REVT - XOPR -
-DP, Compustat's own identity. Only when XOPR + DP reconciles to the filer's
-reported total costs within 2% - the arithmetic evidence that the COGS and
-XSGA reconstruction captured all operating costs. Without that tie-out
-(IBM, HON, GE) the residual is several percent off and is not emitted."}
+DP, Compustat's own identity. Only when COGS + XSGA + DP reconciles to the
+filer's reported total costs within 2% - the arithmetic evidence that the
+total holds operating costs only. Without that tie-out (IBM, HON, GE) the
+total also has interest and other non-operating expense in it, the residual
+is several percent off and is not emitted."}
   {:id :oibdp
    :target "OIBDP (Compustat)"
-   :match-rate {:rate 0.33 :n 4328}
+   :match-rate {:rate 0.32 :n 5124}
    :compustat "OIBDP"
    :formula [:+ "OIADP (Compustat)" "DP (Compustat)"]
    :notes "Operating income before depreciation = OIADP + DP. Built top-down from
@@ -372,7 +419,7 @@ as a consequence REVT - XOPR (Compustat) and OIBDP (Compustat) need not agree
 exactly for firms with expense lines outside the COGS/XSGA reconstruction."}
   {:id :xrd-reported
    :target "XRD (Compustat)"
-   :match-rate {:rate 0.94 :n 2213}
+   :match-rate {:rate 0.94 :n 2569}
    :compustat "XRD"
    :formula [:= "R&D Expense"]
    :notes "Compustat XRD as a first-class reclassified item (supplementary and

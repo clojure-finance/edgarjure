@@ -166,6 +166,29 @@
        of SEQ, CEQ and TEQ to a match, none away. Total Liabilities
        (:standardized) 89.4% of 5,069 firm-years, 99.5% on the 13
        industrials.
+     Operating expenses and receivables (2026-12-27, same 415 firms, old ->
+       new): XOPR 28 -> 44%, COGS 34 -> 41%, Gross Profit 28 -> 33%, RECT 53
+       -> 60%; 1,961 firm-years to a match, 174 away. XOPR had no value in
+       1,660 firm-years, mostly of firms without a cost-of-revenue line.
+       Tried against the extract before any rule was written: the filer's
+       total of costs and expenses less DP and special items (right for 51%
+       of the firm-years without a value, and for 421 against 235 of the 804
+       that had XOPR as COGS + XSGA), revenue less operating income before
+       depreciation (55%), and COGS as XOPR less XSGA (39%). A cost line
+       tagged as excluding depreciation is COGS as it stands (33 against 15
+       of 61 where D&A had been stripped from the cost of revenue).
+       Rejected: the residual COGS where a cost line exists (241 against
+       197 of 649, a mix of gains and losses), OIBDP as REVT - XOPR, and
+       CostOfServices as a cost line. Receivables, one tag at a time, fixed
+       against broken firm-years: contract assets 132/52, receivables from
+       related parties 97/17, the tax refund beside a receivables total
+       97/16; rejected OtherReceivables (100/59), unbilled receivables
+       (55/55), retainage, costs in excess of billings. A tag that is
+       within 1% of the value anyway must not count as a fix. Out of
+       sample, 69 firms drawn afterwards and measured before any look: XOPR
+       28 -> 42%, COGS 40 -> 46%, Gross Profit 32 -> 39%, RECT 60 -> 68%;
+       329 to a match, 22 away. The rates in the EDN are on all 484 firms
+       since.
 
    Known matching pitfalls this study codified into the harness:
      - Compustat DATADATE is calendar month-end; XBRL :end is the exact

@@ -5,22 +5,22 @@
  :validation
  {:measured "2026-12-27"
   :tolerance 0.01
-  :firms 415
+  :firms 484
   :period-end-years [2009 2026]
   :sample "Randomly drawn US companies with total assets of USD 1 billion or more in some year, without financial companies and utilities; annual values of a licensed Compustat extract, each compared with the value first reported in a 10-K, FSDS off. The rules were written with a part of these companies in view."
   :targets
-  {"RE (Compustat)" {:rate 0.89 :n 4842 :no-value 391}
-   "MIB (Compustat)" {:rate 0.61 :n 441 :no-value 154}
-   "MIBN (Compustat)" {:rate 0.86 :n 1923 :no-value 258}
-   "MIBT (Compustat)" {:rate 0.79 :n 2033 :no-value 266}
-   "DLC (Compustat)" {:rate 0.70 :n 4333 :no-value 554}
-   "DLTT (Compustat)" {:rate 0.77 :n 4648 :no-value 572}
-   "RECT (Compustat)" {:rate 0.53 :n 4967 :no-value 848}
-   "PSTK (Compustat)" {:rate 0.44 :n 528 :no-value 241}
-   "SEQ (Compustat)" {:rate 0.90 :n 5077 :no-value 241}
-   "CEQ (Compustat)" {:rate 0.92 :n 5041 :no-value 214}
-   "TEQ (Compustat)" {:rate 0.91 :n 5079 :no-value 243}
-   "CHE (Compustat)" {:rate 0.72 :n 5067 :no-value 195}}}
+  {"RE (Compustat)" {:rate 0.88 :n 5716 :no-value 467}
+   "MIB (Compustat)" {:rate 0.63 :n 491 :no-value 166}
+   "MIBN (Compustat)" {:rate 0.87 :n 2225 :no-value 289}
+   "MIBT (Compustat)" {:rate 0.80 :n 2352 :no-value 300}
+   "DLC (Compustat)" {:rate 0.70 :n 5088 :no-value 619}
+   "DLTT (Compustat)" {:rate 0.77 :n 5450 :no-value 654}
+   "RECT (Compustat)" {:rate 0.61 :n 5845 :no-value 747}
+   "PSTK (Compustat)" {:rate 0.43 :n 575 :no-value 263}
+   "SEQ (Compustat)" {:rate 0.90 :n 5965 :no-value 279}
+   "CEQ (Compustat)" {:rate 0.92 :n 5929 :no-value 252}
+   "TEQ (Compustat)" {:rate 0.91 :n 5967 :no-value 281}
+   "CHE (Compustat)" {:rate 0.73 :n 5948 :no-value 244}}}
  :notes "Reclassification rules approximating Compustat balance-sheet items.
 Each construction was verified empirically against licensed Compustat data
 (the component identities RE = REUNA + ACOMINC + SEQO, DLC = DD1 + NP,
@@ -38,7 +38,7 @@ dimensional debt tagging (CAT), and ESOP-preferred netting (PG)."
  [;; --- Retained earnings: Compustat RE includes accumulated OCI -------------
   {:id :re-with-aoci
    :target "RE (Compustat)"
-   :match-rate {:rate 0.97 :n 4451}
+   :match-rate {:rate 0.96 :n 5249}
    :compustat "RE = REUNA + ACOMINC (+ SEQO)"
    :formula [:+ "Retained Earnings" [:opt "AOCI"]]
    :notes "Compustat RE = REUNA + ACOMINC + SEQO (holds at 100% empirically).
@@ -49,7 +49,7 @@ tag and is omitted."}
   ;; --- Noncontrolling interest: mezzanine vs equity-section -----------------
   {:id :mib
    :target "MIB (Compustat)"
-   :match-rate {:rate 0.94 :n 287}
+   :match-rate {:rate 0.95 :n 325}
    :compustat "MIB (redeemable/mezzanine NCI)"
    :formula [:= "Redeemable Noncontrolling Interest"]
    :notes "Compustat MIB is mezzanine redeemable NCI only (LSE = LT + MIB + TEQ).
@@ -57,26 +57,26 @@ Post-SFAS-160 (2009) the temporary-equity placement is the classifier; the
 us-gaap:MinorityInterest equity-section tag must never map here."}
   {:id :mibn
    :target "MIBN (Compustat)"
-   :match-rate {:rate 0.99 :n 1665}
+   :match-rate {:rate 0.99 :n 1936}
    :compustat "MIBN (nonredeemable NCI)"
    :formula [:= "Noncontrolling Interest"]
    :notes "Equity-section NCI. Emitted for symmetry with MIB so validation can
 compare both columns."}
   {:id :mibt-both
    :target "MIBT (Compustat)"
-   :match-rate {:rate 0.83 :n 351}
+   :match-rate {:rate 0.85 :n 400}
    :compustat "MIBT = MIB + MIBN"
    :formula [:+ "MIB (Compustat)" [:opt "MIBN (Compustat)"]]}
   {:id :mibt-mibn-only
    :target "MIBT (Compustat)"
-   :match-rate {:rate 0.94 :n 1416}
+   :match-rate {:rate 0.94 :n 1652}
    :compustat "MIBT"
    :formula [:= "MIBN (Compustat)"]}
 
   ;; --- Debt in current liabilities ------------------------------------------
   {:id :dlc-cpltd-lease-included
    :target "DLC (Compustat)"
-   :match-rate {:rate 0.84 :n 449}
+   :match-rate {:rate 0.83 :n 579}
    :compustat "DLC = DD1 + NP"
    :formula [:+ "Current Debt" [:opt "Operating Lease Liability (Current)"]]
    :guards [[:concept-in "Current Portion of Long-Term Debt"
@@ -91,7 +91,7 @@ filers with a direct DebtCurrent row (which excludes leases and is handled
 below)."}
   {:id :dlc
    :target "DLC (Compustat)"
-   :match-rate {:rate 0.78 :n 2750}
+   :match-rate {:rate 0.78 :n 3226}
    :compustat "DLC = DD1 + NP"
    :formula [:+ "Current Debt" [:opt "Finance Lease Liability (Current)"]
              [:opt "Capital Lease Obligation (Current)"]
@@ -106,7 +106,7 @@ case is caught by :dlc-cpltd-lease-included above)."}
 
   {:id :dlc-components
    :target "DLC (Compustat)"
-   :match-rate {:rate 0.85 :n 580}
+   :match-rate {:rate 0.85 :n 664}
    :compustat "DLC"
    :formula [:+ [:opt "Notes Payable (Current)"]
              [:opt "Convertible Debt (Current)"]
@@ -123,7 +123,7 @@ the notes already."}
   ;; --- Long-term debt --------------------------------------------------------
   {:id :dltt-noncurrent
    :target "DLTT (Compustat)"
-   :match-rate {:rate 0.89 :n 2596}
+   :match-rate {:rate 0.89 :n 3085}
    :compustat "DLTT (incl. finance leases, net of discount)"
    :formula [:+ "Long-Term Debt" [:opt "Finance Lease Liability (Non-Current)"]
              [:opt "Capital Lease Obligation (Non-Current)"]
@@ -141,7 +141,7 @@ licensed Compustat data). The operating-lease operands were re-confirmed the
 same way: removing them drops DLTT to 51% and DLC to 38%."}
   {:id :dltt-incl-leases
    :target "DLTT (Compustat)"
-   :match-rate {:rate 0.92 :n 885}
+   :match-rate {:rate 0.92 :n 1023}
    :compustat "DLTT"
    :formula [:+ "Long-Term Debt" [:opt "Operating Lease Liability (Non-Current)"]]
    :guards [[:concept-not-in "Long-Term Debt" #{"LongTermDebt"}]]
@@ -150,7 +150,7 @@ same way: removing them drops DLTT to 51% and DLC to 38%."}
 need adding in the post-ASC-842 era."}
   {:id :dltt-from-combined
    :target "DLTT (Compustat)"
-   :match-rate {:rate 0.51 :n 43}
+   :match-rate {:rate 0.45 :n 49}
    :compustat "DLTT"
    :formula [:- "Long-Term Debt" "Current Portion of Long-Term Debt"
              [:opt [:neg "Finance Lease Liability (Non-Current)"]]
@@ -163,7 +163,7 @@ as the rules above do. Until 2026-12-27 this rule added no leases and matched
 moved away from a match."}
   {:id :dltt-combined-no-current
    :target "DLTT (Compustat)"
-   :match-rate {:rate 0.67 :n 166}
+   :match-rate {:rate 0.67 :n 177}
    :compustat "DLTT"
    :formula [:+ "Long-Term Debt"
              [:opt "Finance Lease Liability (Non-Current)"]
@@ -178,7 +178,7 @@ REIT-years were wrong without the guard. Where the value is off, it is
 mostly a few percent too high: a current portion under another tag."}
   {:id :dltt-components
    :target "DLTT (Compustat)"
-   :match-rate {:rate 0.85 :n 386}
+   :match-rate {:rate 0.86 :n 462}
    :compustat "DLTT"
    :formula [:+ [:opt "Convertible Debt (Non-Current)"]
              [:opt "Line of Credit (Non-Current)"]
@@ -201,27 +201,39 @@ cases, and with those 85%."}
   ;; --- Receivables -----------------------------------------------------------
   {:id :rect-total
    :target "RECT (Compustat)"
-   :match-rate {:rate 0.68 :n 716}
+   :match-rate {:rate 0.78 :n 1079}
    :compustat "RECT = RECTR + TXR + RECCO"
-   :formula [:= "Accounts Receivable"]
+   :formula [:+ "Accounts Receivable" [:opt "Income Taxes Receivable"]]
    :guards [[:concept-not-in "Accounts Receivable" #{"AccountsReceivableNetCurrent"}]]
-   :notes "When the filer tags total ReceivablesNetCurrent, it already matches
-Compustat's total-receivables scope."}
+   :notes "A filer that tags a total of its receivables (ReceivablesNetCurrent,
+accounts and other receivables, accounts and notes receivable) has the
+non-trade parts in it already; only the tax refund is added, which such
+filers show as a line of its own (74 firm-years of the validation sample
+moved to within 1% with it, 12 away). The same holds for the receivables of
+a balance sheet without a current section (AccountsReceivableNet)."}
   {:id :rect-components
    :target "RECT (Compustat)"
-   :match-rate {:rate 0.62 :n 3403}
+   :match-rate {:rate 0.68 :n 4019}
    :compustat "RECT"
    :formula [:+ "Accounts Receivable" [:opt "Nontrade Receivables"]
              [:opt "Income Taxes Receivable"]
-             [:opt "Notes and Loans Receivable (Current)"]]
+             [:opt "Notes and Loans Receivable (Current)"]
+             [:opt "Contract Assets (Current)"]
+             [:opt "Related Party Receivables (Current)"]]
    :notes "Trade receivables plus the non-trade and tax-refund components
 Compustat sweeps into RECT (empirically RECT = RECTR + TXR + RECCO, net of
-allowances)."}
+allowances), plus current contract assets (revenue recognized and not yet
+billed, a line of its own since ASC 606) and current receivables from related
+parties and affiliates. Measured one tag at a time on the validation sample:
+contract assets moved 132 firm-years to within 1% and 52 away, receivables
+from related parties 97 and 17. Unbilled receivables, retainage and costs in
+excess of billings were left out: as many firm-years got worse as better,
+since many filers have them inside their trade receivables."}
 
   ;; --- Preferred stock: carrying value incl. mezzanine ----------------------
   {:id :pstk-with-mezzanine
    :target "PSTK (Compustat)"
-   :match-rate {:rate 0.73 :n 187}
+   :match-rate {:rate 0.72 :n 206}
    :compustat "PSTK = PSTKN + PSTKR (carrying value)"
    :formula [:+ "Preferred Stock" [:opt "Redeemable Preferred Stock"]]
    :notes "Compustat PSTK includes mezzanine redeemable preferred at carrying
@@ -229,7 +241,7 @@ value. TemporaryEquityCarryingAmountAttributableToParent (fallback concept)
 can over-include redeemable common - rare."}
   {:id :pstk-mezzanine-only
    :target "PSTK (Compustat)"
-   :match-rate {:rate 0.95 :n 100}
+   :match-rate {:rate 0.95 :n 106}
    :compustat "PSTK"
    :formula [:= "Redeemable Preferred Stock"]
    :notes "Filers with mezzanine preferred and no equity-section preferred
@@ -238,7 +250,7 @@ line."}
   ;; --- Equity totals ---------------------------------------------------------
   {:id :seq
    :target "SEQ (Compustat)"
-   :match-rate {:rate 0.95 :n 4836}
+   :match-rate {:rate 0.95 :n 5686}
    :compustat "SEQ = CEQ + PSTK"
    :formula [:+ "Stockholders Equity" [:opt "Redeemable Preferred Stock"]]
    :notes "Parent equity plus mezzanine redeemable preferred (which Compustat
@@ -249,14 +261,14 @@ re-derive parent equity as Total Equity - Noncontrolling Interest before the
 rules run."}
   {:id :ceq
    :target "CEQ (Compustat)"
-   :match-rate {:rate 0.96 :n 4827}
+   :match-rate {:rate 0.96 :n 5677}
    :compustat "CEQ = SEQ - PSTK"
    :formula [:- "SEQ (Compustat)" [:opt "PSTK (Compustat)"]]
    :notes "Common equity as the residual (empirically CEQ = SEQ - PSTK =
 CSTK + CAPS + RE - TSTK, at 100% on the validation sample)."}
   {:id :teq
    :target "TEQ (Compustat)"
-   :match-rate {:rate 0.95 :n 4836}
+   :match-rate {:rate 0.95 :n 5686}
    :compustat "TEQ = SEQ + MIBN"
    :formula [:+ "SEQ (Compustat)" [:opt "MIBN (Compustat)"]]
    :notes "Redeemable NCI (MIB) stays outside: LSE = LT + MIB + TEQ."}
@@ -264,7 +276,7 @@ CSTK + CAPS + RE - TSTK, at 100% on the validation sample)."}
   ;; --- Cash and short-term investments --------------------------------------
   {:id :che-sum
    :target "CHE (Compustat)"
-   :match-rate {:rate 0.75 :n 4848}
+   :match-rate {:rate 0.76 :n 5679}
    :compustat "CHE = CH + IVST"
    :formula [:+ "Cash and Equivalents" [:opt "Short-Term Investments"]
              [:opt "Marketable Securities (Current)"] [:opt "Trading Assets"]]
@@ -276,7 +288,7 @@ marketable securities and trading assets presented as separate lines
 (KO, INTC), so those are added when tagged."}
   {:id :che-combined
    :target "CHE (Compustat)"
-   :match-rate {:rate 0.25 :n 24}
+   :match-rate {:rate 0.28 :n 25}
    :compustat "CHE"
    :formula [:= "Cash and Equivalents"]
    :notes "The winning concept already combines cash and short-term
