@@ -6,6 +6,7 @@
             [edgar.core :as core]
             [edgar.api :as e]
             [edgar.company]
+            [edgar.download :as download]
             [tech.v3.dataset :as ds]))
 
 ;; ---------------------------------------------------------------------------
@@ -503,3 +504,94 @@
                          (map :val)))]
       (is (= [36537000000] (map long (revenue "2010-01-24"))))
       (is (= [42905000000] (map long (revenue "2010-02-01")))))))
+
+;; ---------------------------------------------------------------------------
+;; Options added after 0.5.12
+;; ---------------------------------------------------------------------------
+
+(deftest facts-period-live-test
+  (testing ":start-date and :end-date bound the end of the period, :limit the rows"
+    (let [d (e/facts "AAPL" :concept "Assets" :form "10-K"
+                     :start-date "2020-01-01" :end-date "2023-12-31")
+          ends (map str (ds/column d :end))]
+      (is (seq ends))
+      (is (every? #(<= (compare "2020-01-01" %) 0) ends))
+      (is (every? #(<= (compare % "2023-12-31") 0) ends))
+      (is (= (reverse (sort ends)) ends)))
+    (is (= 3 (ds/row-count (e/facts "AAPL" :concept "Assets" :form "10-K" :limit 3)))))
+  (testing "e/panel takes the dates too"
+    (let [d (e/panel ["AAPL" "MSFT"] :concept "Assets" :start-date "2022-01-01")]
+      (is (= #{"AAPL" "MSFT"} (set (ds/column d :ticker))))
+      (is (every? #(<= (compare "2022-01-01" (str %)) 0) (ds/column d :end))))))
+
+(deftest match-rate-live-test
+  (testing "rows of :view :compustat carry the rate of their rule"
+    (let [rows (ds/rows (e/balance "AAPL" :view :compustat) {:nil-missing? true})
+          seq-row (first (filter #(= "SEQ (Compustat)" (:line-item %)) rows))
+          rule (first (filter #(= :seq (:id %)) (:rules (e/reclass-rules :balance))))]
+      (is (= :seq (:rule seq-row)))
+      (is (< 0.5 (:match-rate seq-row) 1.0))
+      (is (= (:rate (:match-rate rule)) (:match-rate seq-row)))
+      (is (every? #(nil? (:match-rate %)) (remove :rule rows))))))
+
+;; ---------------------------------------------------------------------------
+;; edgar.download
+;; ---------------------------------------------------------------------------
+
+(deftest download-filings-live-test
+  (let [tmp (str (fs/create-temp-dir))]
+    (try
+      (testing "primary documents of the latest two 8-Ks"
+        (let [results (download/download-filings! "AAPL" tmp :form "8-K" :limit 2)]
+          (is (= [:ok :ok] (map :status results)))
+          (doseq [{:keys [path]} results]
+            (is (fs/exists? path))
+            (is (pos? (fs/size path))))
+          (is (= 2 (count (distinct (map :path results)))))
+          (testing ":skip-existing? leaves them alone"
+            (let [again (download/download-filings! "AAPL" tmp :form "8-K" :limit 2 :skip-existing? true)]
+              (is (= [:skipped :skipped] (map :status again)))
+              (is (every? :accession-number again))))))
+      (testing ":download-all? saves every document of the filing"
+        (let [[r :as results] (download/download-filings! "AAPL" tmp :form "8-K" :limit 1 :download-all? true)]
+          (is (= 1 (count results)))
+          (is (= :ok (:status r)))
+          (is (< 1 (count (:paths r))))
+          (is (every? fs/exists? (:paths r)))
+          (is (= [:skipped]
+                 (map :status (download/download-filings! "AAPL" tmp :form "8-K" :limit 1
+                                                          :download-all? true :skip-existing? true))))))
+      (testing "an unknown ticker is one error, not an exception"
+        (let [[r :as results] (download/download-filings! "NOSUCHTICKERXYZ" tmp :form "8-K" :limit 1)]
+          (is (= 1 (count results)))
+          (is (= :error (:status r)))
+          (is (string? (:message r)))))
+      (finally (fs/delete-tree tmp)))))
+
+(deftest download-batch-live-test
+  (let [tmp (str (fs/create-temp-dir))]
+    (try
+      (let [results (download/download-batch! ["AAPL" "MSFT" "NOSUCHTICKERXYZ"] tmp
+                                              :form "8-K" :limit 1 :parallelism 2)]
+        (is (= #{"AAPL" "MSFT" "NOSUCHTICKERXYZ"} (set (keys results))))
+        (is (= [:ok] (map :status (results "AAPL"))))
+        (is (= [:ok] (map :status (results "MSFT"))))
+        (is (= [:error] (map :status (results "NOSUCHTICKERXYZ"))))
+        (is (fs/exists? (:path (first (results "MSFT")))))
+        (is (not= (:path (first (results "AAPL"))) (:path (first (results "MSFT"))))))
+      (finally (fs/delete-tree tmp)))))
+
+(deftest download-index-live-test
+  (let [tmp (str (fs/create-temp-dir))]
+    (try
+      (testing "one small quarter of the master index"
+        (let [[r :as results] (download/download-index! 1994 1994 tmp :type "master" :quarters [1])]
+          (is (= 1 (count results)))
+          (is (= :ok (:status r)))
+          (is (str/ends-with? (:path r) "1994/QTR1/master.idx"))
+          (is (str/includes? (slurp (:path r)) "CIK|Company Name|Form Type|Date Filed|Filename"))))
+      (testing "a quarter that does not exist is an error envelope"
+        (let [[r] (download/download-index! 1990 1990 tmp :type "master" :quarters [1])]
+          (is (= :error (:status r)))
+          (is (= "1990/QTR1" (:accession-number r)))))
+      (finally (fs/delete-tree tmp)))))
