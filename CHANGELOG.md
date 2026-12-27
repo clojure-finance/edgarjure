@@ -4,6 +4,12 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+### Changed
+- The `:text` of an item of an HTML filing is without the page headers and footers of the filing. A filing that imitates printed pages repeats a link `Table of Contents` on every page, and often the name of the company, `PART II`, `Index to Financial Statements` or the title of the item with `(continued)`; each was a paragraph of its own in the text, 30 to 80 times in a long item. Now a link to the contents next to a page break is left out, and so is a short paragraph that the filing repeats next to its page numbers or these links: at a page break four times out of five, and at three page breaks or more (at one in twenty for a filing of more than sixty pages, unless it ends in `(continued)`). A title that is repeated within the text (`Net sales` for every segment) stays, and so do the page numbers, as before. Checked on Items 1, 1A and 7 of 518 HTML 10-Ks of 2001 to 2010, old against new: 8,800 paragraphs gone from 637 items of 251 filings, `Table of Contents` 8,000 of them, the rest other headers; no item, title or other paragraph changed. In all items of 600 10-Ks, 1,645 texts are shorter and nothing else differs. In a sample of pairs of 10-Ks of consecutive years, 3% of the sentences that had moved are now such repeats (38% before). Not found: a header with no page number or link next to it. `e/text` and plain-text filings are unchanged.
+
+### Fixed
+- `e/items`, `e/text` and `e/tables` no longer end in a `StackOverflowError` on a filing whose HTML is nested a thousand levels deep. A 10-K of 2005 with 1,398 `<PAGE>` tags, none of them closed, had each page inside the one before. A `<page>` element is now read as empty, with its content behind it, and inline elements nested more than 100 levels deep (`<font>` that is never closed) give way to their content; neither changes the text. A document that is still more than 250 levels deep throws `ex-info` with `:type :edgar.text/nested-too-deeply` and the `:depth`.
+
 ## [0.5.14] — 2026-12-27
 
 ### Fixed

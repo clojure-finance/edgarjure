@@ -2,7 +2,6 @@
   (:require [edgar.core :as core]
             [edgar.text :as text]
             [clojure.string :as str]
-            [hickory.core :as hickory]
             [hickory.select :as sel]
             [babashka.fs :as fs]))
 
@@ -24,7 +23,7 @@
    :role is EDGAR's label for the entity: Filer, Subject, Filed by, Issuer,
    Reporting, ..."
   [html]
-  (let [tree (hickory/as-hickory (hickory/parse html))
+  (let [tree (text/parse-html html)
         node-str (fn [n] (str/trim (apply str (filter string? (tree-seq map? :content n)))))
         ;; capture the full form type — multi-word forms exist (SCHEDULE 13D,
         ;; SC 13D, S-1 MEF, N-CSRS); a \" - description\" suffix is dropped
@@ -139,7 +138,7 @@
   (when-let [html (filing-html filing)]
     (if (text/plain-content? html)
       (text/plain-text html)
-      (text/html-text (hickory/as-hickory (hickory/parse html))))))
+      (text/html-text (text/parse-html html)))))
 
 (defn filing-document
   "Fetch a specific named document from a filing as a string. A name such as

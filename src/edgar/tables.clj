@@ -14,7 +14,6 @@
      (tables/extract-tables filing :min-rows 5) ; => only tables with >=5 data rows"
   (:require [edgar.filing :as filing]
             [edgar.text :as text]
-            [hickory.core :as hickory]
             [hickory.select :as sel]
             [tech.v3.dataset :as ds]
             [clojure.string :as str]))
@@ -590,7 +589,7 @@
 (defn- parse-html
   "Parse an HTML string into a hickory tree."
   [html-str]
-  (hickory/as-hickory (hickory/parse html-str)))
+  (text/parse-html html-str))
 
 (defn- unit-definitions
   "Map of the document's xbrli:unit ids (ix:nonFraction unitRef targets) to

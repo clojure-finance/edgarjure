@@ -5,7 +5,6 @@
             [edgar.schema :as schema]
             [edgar.text :as text]
             [clojure.string :as str]
-            [hickory.core :as hickory]
             [babashka.fs :as fs]))
 
 ;;; ---------------------------------------------------------------------------
@@ -1844,12 +1843,15 @@
    outside a list of items, the section must begin with the title of the link.
    opts are passed to find-item-boundaries (:parts? for 10-Q); with
    :remove-tables? true, text in tables is left out (see blank-tables), and so
-   are items that only a table of contents names."
+   are items that only a table of contents names. The texts are without the
+   page headers of the filing and its links to the contents (see
+   edgar.text/running-headers); the page numbers stay."
   ([tree target-ids] (extract-items-html tree target-ids {}))
   ([tree target-ids opts]
    (let [all-nodes (flatten-nodes tree)
          node-pieces (text/pieces tree)
          text-end (quicklinks-start node-pieces)
+         headers (text/running-headers node-pieces)
          ;; blank, so that the positions stay the same
          without-links (fn [v blank] (into (subvec v 0 text-end) (repeat (- (count v) text-end) blank)))
          flat (without-links all-nodes "")
@@ -1866,7 +1868,7 @@
                            (for [[item-id {:keys [title original-id entry pages spans]}] indexed
                                  :when (target-ids item-id)]
                              [item-id (cond-> {:title title
-                                               :text (str/join "\n\n" (map (fn [[start end]] (text/join-pieces (subvec pieces start end))) spans))
+                                               :text (str/join "\n\n" (map (fn [[start end]] (text/join-pieces (subvec pieces start end) headers)) spans))
                                                :method :cross-reference-index
                                                :pages pages
                                                :index-entry entry}
@@ -1888,7 +1890,7 @@
                                                        table-end (+ (long table) (long (subtree-node-count (nth flat table))))]
                                                    (when (< table-end (long next-idx))
                                                      (subvec pieces table-end next-idx))))
-                                text (cond-> (text/join-pieces (or after-contents body)) next-idx trim-part-heading)]
+                                text (cond-> (text/join-pieces (or after-contents body) headers) next-idx trim-part-heading)]
                             ;; an entry with nothing behind its title is no item
                             (when-not (and entry-end (str/blank? text))
                               [item-id (merge {:title title :text text :method :html-heading-boundaries}
@@ -1920,7 +1922,7 @@
                  ;; inside the heading): then the item is as short as it reads
                  :when (and (< (long start) end)
                             (not (and at (<= (- (long start) 100) (long at) end))))
-                 :let [section (text/join-pieces (subvec pieces start end))]
+                 :let [section (text/join-pieces (subvec pieces start end) headers)]
                  :when (not (re-find #"(?i)^\s*(?:table\s+of\s+contents\s+)?(?:part\s+[IV]+\W+)?i\s*tems?\b" section))
                  :let [text (without-title section title)]
                  ;; in place of an item that has a text under a heading, not
@@ -2365,7 +2367,7 @@
             remove-tables? text/remove-sgml-tables
             true text/plain-body
             true enough)))
-      (let [tree (hickory/as-hickory (hickory/parse content))
+      (let [tree (text/parse-html content)
             flat (flatten-nodes tree)
             pieces (text/pieces tree)
             lines (pages/lines pieces)]
@@ -2373,7 +2375,8 @@
           (enough
            (text/join-pieces (subvec (cond-> pieces
                                        remove-tables? (blank-tables flat [{:node-index start}]))
-                                     start end))))))))
+                                     start end)
+                             (text/running-headers pieces))))))))
 
 (defn- exhibit-13-mda
   "{:text :exhibit} of the MD&A in the first exhibit 13 that has it, or nil."
@@ -2521,7 +2524,7 @@
                 (str/blank? html) {}
 
                 (text/html-content? html)
-                (extract-items-html (hickory/as-hickory (hickory/parse html)) target-ids opts)
+                (extract-items-html (text/parse-html html) target-ids opts)
 
                 :else
                 (extract-items-text html target-ids opts))

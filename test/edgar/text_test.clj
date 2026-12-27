@@ -220,3 +220,53 @@
       (is (= (count nodes) (count pieces)))
       (is (= [["a" "a"] ["b" "b"] ["d" "d"]]
              (keep (fn [[node [_ text]]] (when text [node text])) (map vector nodes pieces)))))))
+
+(deftest parse-html-test
+  (let [nested (fn [tag n] (str (str/join (repeat n (str "<" tag ">"))) "<p>One.</p><p>Two.</p>"))
+        text-in (fn [tag n] (text/html-text (text/parse-html (nested tag n))))]
+    (testing "a <PAGE> tag that is never closed does not hold the rest of the document"
+      (let [tree (text/parse-html "<p>One.</p><page><p>Two.</p><page><p>Three.</p>")]
+        (is (= [nil nil] (map :content (filter #(= :page (:tag %)) (tree-seq map? :content tree)))))
+        (is (= "One.\n\nTwo.\n\nThree." (text/html-text tree)))))
+    (testing "thousands of them, or of an inline element, are read"
+      (is (= "One.\n\nTwo." (text-in "page" 5000) (text-in "font" 5000))))
+    (testing "as far as it is not too deep, the tree is that of the parser"
+      (let [html (nested "font" 50)]
+        (is (= (parse html) (text/parse-html html)))))
+    (testing "block elements nested too deeply are a failure that can be caught"
+      (is (= "One.\n\nTwo." (text-in "div" 200)))
+      (is (= :edgar.text/nested-too-deeply
+             (try (text-in "div" 2000) (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))))))
+
+(deftest running-headers-test
+  (let [page (fn [n & header] (str "<p>" n "</p><p><a href=\"#toc\">Table of Contents</a></p>"
+                                   (str/join (map #(str "<p>" % "</p>") header))))
+        section (fn [title n] (str "<p><b>" title "</b></p><p>Segment " n " makes widgets in three plants and sells them in many countries.</p>"))
+        pieces (fn [& html] (text/pieces (parse (str/join html))))
+        doc (pieces (section "Overview" 1)
+                    (page 1 "Widgets, Inc." "2009 Form 10-K")
+                    (section "Net sales" 2)
+                    (section "Costs" 3)
+                    (section "Net sales" 4)
+                    (page 2 "Widgets, Inc." "2009 Form 10-K")
+                    (section "Costs" 5)
+                    (page 3 "Widgets, Inc." "2009 Form 10-K")
+                    (section "Net sales" 6)
+                    "<p>Widgets, Inc.</p>"
+                    (section "Outlook" 7)
+                    (page 4 "Widgets, Inc." "2009 Form 10-K")
+                    (section "Net sales" 8))
+        headers (text/running-headers doc)]
+    (testing "what is repeated next to the page numbers is a header, a repeated title is none"
+      (is (= #{"Widgets, Inc." "0 Form 10-K"} headers)))
+    (testing "the text is without the headers and the links to the contents; page numbers stay"
+      (let [text (text/join-pieces doc headers)]
+        (is (not (re-find #"Table of Contents|Form 10-K" text)))
+        (is (= 8 (count (re-seq #"Net sales|Costs|Outlook|Overview" text))))
+        (is (= ["1" "2" "3" "4"] (re-seq #"(?m)^\d$" text)))
+        (testing "a paragraph with the text of a header stays where no page ends"
+          (is (= 1 (count (re-seq #"Widgets, Inc\." text)))))))
+    (testing "without headers the text is as it was"
+      (is (= 4 (count (re-seq #"Table of Contents" (text/join-pieces doc))))))
+    (testing "a title next to a single page number is no header"
+      (is (= #{} (text/running-headers (pieces (section "Overview" 1) (page 1) (section "Net sales" 2))))))))

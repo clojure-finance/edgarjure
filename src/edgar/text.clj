@@ -7,7 +7,10 @@
    table rows by a line break, table cells by a space. White space in the
    source counts as a single space, except in <pre>. Inline elements add
    nothing, so \"<font>O</font>ur\" is \"Our\"."
-  (:require [clojure.string :as str]))
+  (:require [clojure.string :as str]
+            [hickory.core :as hickory])
+  (:import [org.jsoup.nodes Element Node]
+           [org.jsoup.select NodeTraversor NodeVisitor]))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Characters
@@ -220,6 +223,67 @@
   #{:address :article :aside :blockquote :body :caption :center :dd :div :dl
     :dt :fieldset :figure :footer :form :h1 :h2 :h3 :h4 :h5 :h6 :header :hr
     :li :main :nav :ol :p :pre :section :table :title :ul})
+
+;;; ---------------------------------------------------------------------------
+;;; Parsing
+;;;
+;;; The functions that read a tree call themselves once per level, so a tree
+;;; of a thousand levels overflows the stack. Filings get that deep by tags
+;;; that are never closed: each "<PAGE>" of a filing with 1,400 pages is then
+;;; inside the one before it.
+;;; ---------------------------------------------------------------------------
+
+(def ^:private deep-level
+  "Below this level, inline elements are taken out of a tree. Of 400 sampled
+   10-Ks in HTML, none has more than 83 levels once its <page> elements are
+   empty."
+  100)
+
+(def ^:private deepest-level
+  "A tree with more levels than this is not read: its other elements are
+   nested too deeply for a thread's stack."
+  250)
+
+(def ^:private structure-tags
+  "Elements that are not inline: without them the text or its tables change."
+  (into block-tags [:br :html :head :script :style :tbody :td :tfoot :th :thead :tr]))
+
+(defn- levels
+  "{:depth :deep} of a jsoup tree: the number of its levels, and its elements
+   below deep-level."
+  [^Node root]
+  (let [depth (volatile! 0)
+        deep (java.util.ArrayList.)]
+    (NodeTraversor/traverse
+     (reify NodeVisitor
+       (head [_ node level]
+         (when (< (long @depth) level) (vreset! depth level))
+         (when (and (< (long deep-level) level) (instance? Element node)) (.add deep node)))
+       (tail [_ _ _]))
+     root)
+    {:depth @depth :deep (vec deep)}))
+
+(defn parse-html
+  "The hickory tree of an HTML document. A <page> element is left empty, with
+   its content behind it, and inline elements nested more than deep-level
+   deep give way to their content: neither changes the text. Throws ex-info
+   with :type ::nested-too-deeply for a document that is still too deep to
+   read."
+  [^String html]
+  (let [doc (hickory/parse html)]
+    (doseq [^Element page (.select doc "page")]
+      (.before page (Element. "page"))
+      (.unwrap page))
+    (let [{:keys [depth deep]} (levels doc)]
+      (when (< (long deep-level) (long depth))
+        (doseq [^Element element deep
+                :when (not (structure-tags (keyword (.normalName element))))]
+          (.unwrap element))
+        (let [depth (:depth (levels doc))]
+          (when (< (long deepest-level) (long depth))
+            (throw (ex-info (str "HTML nested too deeply to read: " depth " levels")
+                            {:type ::nested-too-deeply :depth depth}))))))
+    (hickory/as-hickory doc)))
 
 (defn- inline-style?
   "True for an element set as inline by its style attribute; some filing
@@ -477,14 +541,20 @@
   [p]
   (boolean (re-find #"^(?!page\s+\S+$)(?:a\s|[a-z][a-z-]+(?:[\s,.;:)’']|$))" p)))
 
-(defn- page-mark?
-  "True for a paragraph that shows a page break: a page number (\"21\",
-   \"F-3\", \"- 21 -\", \"Page 21\"), a page footer that ends in one
-   (\"Apple Inc. | 2026 Form 10-K | 25\") or a link to the contents."
+(defn- page-number?
+  "True for a paragraph that is a page number (\"21\", \"F-3\", \"- 21 -\",
+   \"Page 21\") or a page footer that ends in one (\"Apple Inc. | 2026 Form
+   10-K | 25\")."
   [p]
   (boolean (or (re-matches #"(?i)(?:page\s*)?[-–—\s]*(?:[A-Z]{1,3}\s?[-–—]\s?)?\d{1,3}[-–—\s]*" p)
                (re-find #"(?i)(?:\||\bpage)\s*(?:[A-Z]{1,3}-)?\d{1,3}$" p)
-               (re-find #"(?i)^\d{1,3}\s.*\bform 10-[KQ]\b|\bform 10-[KQ]\b.*\s\d{1,3}$" p)
+               (re-find #"(?i)^\d{1,3}\s.*\bform 10-[KQ]\b|\bform 10-[KQ]\b.*\s\d{1,3}$" p))))
+
+(defn- page-mark?
+  "True for a paragraph that shows a page break: a page number, a page footer
+   that ends in one (see page-number?) or a link to the contents."
+  [p]
+  (boolean (or (page-number? p)
                (re-find #"(?i)\btable of contents\b" p))))
 
 (defn- stops-short?
@@ -573,9 +643,56 @@
                  [])
          (str/join "\n\n"))))
 
-(defn join-pieces
-  "The text of consecutive pieces. Sentences that run over a page break are
-   put together again, and \"<PAGE>\" tags left out with their page numbers."
+;;; ---------------------------------------------------------------------------
+;;; Running page headers
+;;;
+;;; What a filing repeats at the top or bottom of every page, next to the page
+;;; number: a link to the contents, the name of the company, "Part II", the
+;;; title of the item with "(continued)". A title of the text itself can stand
+;;; next to a page number too, and can be repeated ("Net sales" for every
+;;; segment), so a header is what is repeated at the page breaks and hardly
+;;; anywhere else.
+;;; ---------------------------------------------------------------------------
+
+(def ^:private header-length
+  "A paragraph at a page break is no longer than this."
+  120)
+
+(defn- contents-link?
+  "True for a paragraph that is a link to the table of contents and no more."
+  [p]
+  (boolean (re-matches #"(?i)\W*(?:table\s+of\s+contents|(?:back|return)\s+to\s+(?:the\s+)?(?:table\s+of\s+)?(?:contents|index|top))\W*" p)))
+
+(defn- header-key
+  "What two page headers have in common: the text of a short paragraph with a
+   letter, whatever the number at its start or end (the page), or nil. A
+   page number or a link to the contents has none."
+  [p]
+  (when (and (<= (count p) (long header-length))
+             (re-find #"\p{L}" p)
+             (not (page-number? p))
+             (not (contents-link? p)))
+    (-> p (str/replace #"^\d+|\d+$" "0") (str/replace #"\s+" " "))))
+
+(defn- at-page-break
+  "The positions of the paragraphs at a page break: a page number or a link
+   to the contents, and the headers (keys, see header-key) in a row before
+   and behind it."
+  [paragraphs headers]
+  (let [mark? (fn [p] (and (<= (count p) (long header-length))
+                           (or (page-number? p) (contents-link? p))))
+        part? (fn [i] (when-let [p (get paragraphs i)]
+                        (or (mark? p) (some-> (header-key p) headers))))]
+    (into #{}
+          (mapcat (fn [i]
+                    (when (mark? (nth paragraphs i))
+                      (concat [i]
+                              (take-while part? (iterate dec (dec (long i))))
+                              (take-while part? (iterate inc (inc (long i))))))))
+          (range (count paragraphs)))))
+
+(defn- pieces-text
+  "The text of consecutive pieces as it stands in the document."
   [ps]
   (let [sb (StringBuilder.)]
     (doseq [[break ^String text] ps :when text]
@@ -586,7 +703,60 @@
       (when (pos? (.length sb))
         (.append sb ^String (separators break)))
       (.append sb text))
-    (without-page-tags (rejoin-pages (str/trim (str sb))))))
+    (str/trim (str sb))))
+
+(defn running-headers
+  "The page headers and footers of a document, given all its pieces: the
+   keys (see header-key) of the paragraphs that stand at a page break four
+   times out of five, and at three page breaks or more: at one page break in
+   twenty when the document has more than sixty, unless the header ends in
+   \"(continued)\". Without that, a title that happens to stand at the top
+   of three of a hundred pages would be one. A paragraph is at a page break
+   when it is next to the page number, to a link to the contents or to
+   another header that is."
+  [ps]
+  (let [paragraphs (str/split (pieces-text ps) #"\n\n")
+        ks (mapv header-key paragraphs)
+        total (frequencies (remove nil? ks))
+        short (filter #(<= (count %) (long header-length)) paragraphs)
+        pages (max (count (filter page-number? short)) (count (filter contents-link? short)))
+        enough (fn [k] (if (re-find #"(?i)\bcontinued\W*$" k) 3 (max 3 (quot pages 20))))]
+    (loop [headers #{}, rounds 0]
+      (let [at (at-page-break paragraphs headers)
+            beside (frequencies (for [i (range (count ks))
+                                      :let [k (nth ks i)]
+                                      :when (and k (or (at i) (at (dec (long i))) (at (inc (long i)))))]
+                                  k))
+            found (into #{}
+                        (keep (fn [[k n]]
+                                (when (and (<= (long (enough k)) (long n))
+                                           (<= (* 4 (long (total k))) (* 5 (long n))))
+                                  k)))
+                        beside)]
+        (if (or (= found headers) (= 8 rounds))
+          found
+          (recur found (inc rounds)))))))
+
+(defn- without-headers
+  "text without the links to the contents and the page headers (see
+   running-headers) at its page breaks. The page numbers stay."
+  [text headers]
+  (let [paragraphs (str/split text #"\n\n" -1)
+        at (at-page-break paragraphs headers)]
+    (->> paragraphs
+         (keep-indexed (fn [i p] (when-not (and (at i) (not (page-number? p))) p)))
+         (str/join "\n\n"))))
+
+(defn join-pieces
+  "The text of consecutive pieces. Sentences that run over a page break are
+   put together again, and \"<PAGE>\" tags left out with their page numbers.
+   With headers, the running-headers of the document, the text is without
+   them and without its links to the contents."
+  ([ps] (join-pieces ps nil))
+  ([ps headers]
+   (cond-> (rejoin-pages (pieces-text ps))
+     headers (without-headers headers)
+     true without-page-tags)))
 
 (defn html-text
   "The text of a hickory tree."
