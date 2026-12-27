@@ -346,8 +346,8 @@
   "Extract item sections from a filing.
    Returns a map of item-id → {:title \"...\" :text \"...\" :method ...}.
    The :text of an HTML filing is laid out like that of e/text; plain-text
-   filings keep their own lines, without the SGML tags. A paragraph that
-   runs over a page is in one piece, and the page number follows it.
+   filings keep their own lines, without the SGML tags and the page
+   numbers. A paragraph that runs over a page is in one piece.
    In a filing without item headings, whose index gives the pages of each
    item, an item has the text of those pages, :method :cross-reference-index,
    :pages and :index-entry (see edgar.extract/extract-items). In a 10-K in

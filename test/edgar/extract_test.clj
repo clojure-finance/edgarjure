@@ -1017,10 +1017,10 @@
   (let [filing (str "ITEM 1. BUSINESS\n\nThe Group provides a broad range of products to large and private banking\n \n"
                     "                  2\n<PAGE>\n \ncustomers. It is one of the leading banks.\n\n<TABLE>\n<S>   <C>\nSales  10\n</TABLE>\n\n"
                     "ITEM 2. PROPERTIES\n\nOne plant.\n\n                  3\n<PAGE>\n\nITEM 3. LEGAL PROCEEDINGS\n\nNone.\n")]
-    (testing "no SGML tags in the text, and a paragraph that runs over a page is in one piece"
+    (testing "no SGML tags and page numbers in the text, and a paragraph that runs over a page is in one piece"
       (is (= {"1" ["BUSINESS" (str "The Group provides a broad range of products to large and private banking\n"
-                                   "customers. It is one of the leading banks.\n\n                  2\n\nSales  10")]
-              "2" ["PROPERTIES" "One plant.\n\n                  3"]
+                                   "customers. It is one of the leading banks.\n\nSales  10")]
+              "2" ["PROPERTIES" "One plant."]
               "3" ["LEGAL PROCEEDINGS" "None."]}
              (items-of filing))))))
 

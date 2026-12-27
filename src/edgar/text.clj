@@ -124,8 +124,10 @@
 ;;; Page breaks of a plain text
 ;;;
 ;;; A page ends in "<PAGE>" on a line of its own, mostly below the page number
-;;; ("<PAGE>   2" has it on the same line), and a paragraph that runs over the
-;;; page is in two halves, with the number and the page header between them.
+;;; ("<PAGE>   2" has a number on the same line), and a paragraph that runs
+;;; over the page is in two halves, with the number and the page header
+;;; between them. Next to the tag a bare number is sure to be a page number,
+;;; so it goes with the tag.
 
 (def ^:private page-tag-line #"(?i)[ \t]*<PAGE>[ \t]*((?:[A-Z]{1,3}-)?\d{0,3})[ \t]*")
 
@@ -145,11 +147,11 @@
   (boolean (re-find #"^\s*(?!page\s+\S+\s*$)(?:a\s|[a-z][a-z-]+(?:[\s,.;:)']|$))" line)))
 
 (defn plain-pages
-  "A plain text without its <PAGE> lines. A paragraph that runs over a page
-   is in one piece again: the page number and the page header that stood
-   in the middle of it (up to four short lines) follow it. A number on the
-   <PAGE> line stays, as a line, unless the page number stands above it;
-   nothing else is left out."
+  "A plain text without its <PAGE> lines and the page numbers: a number on
+   the <PAGE> line and one alone on the line above it (\"2\", \"- 2 -\",
+   \"F-3\", \"Page 2 of 30\"). A paragraph that runs over a page is in one
+   piece again: the page header that stood in the middle of it (up to four
+   short lines) follows it. Nothing else is left out."
   [s]
   (if-not (re-find #"(?i)<PAGE>" s)
     s
@@ -170,7 +172,6 @@
                              (not (stops-within? (nth lines j)))) (recur (inc j) (inc headers))
                         :else nil)))
           trimmed (fn [out] (loop [out out] (if (and (seq out) (str/blank? (peek out))) (recur (pop out)) out)))
-          number-line #(str/trimr (str/replace (nth lines %) #"(?i)<PAGE>" "      "))
           ;; what stood within a paragraph follows it, as a paragraph
           flush (fn [out moved] (if (seq moved) (-> (trimmed out) (conj "") (into moved) (conj "")) out))]
       ;; moved: the lines to put after the paragraph that is going on;
@@ -182,17 +183,18 @@
           (tag i)
           (let [above (trimmed out)
                 above-number? (and (seq above) (re-matches page-number-line (peek above)))
-                number? (and (seq (second (tag i))) (not above-number?))
                 text (if above-number? (trimmed (pop above)) above)
                 j (rest-at (inc i))]
             (if (and j (seq text) (stops-within? (peek text)))
-              (recur (long j) text
-                     (cond-> moved
-                       above-number? (conj (peek above))
-                       number? (conj (number-line i))
-                       true (into (remove str/blank?) (subvec lines (inc i) j)))
-                     false)
-              (recur (inc i) (cond-> (flush out moved) number? (conj (number-line i))) [] (not number?))))
+              (recur (long j) text (into moved (remove str/blank?) (subvec lines (inc i) j)) false)
+              ;; one blank line where the number or blank lines stood
+              (recur (inc i)
+                     (cond
+                       (not above-number?) (flush out moved)
+                       (seq moved) (flush text moved)
+                       (seq text) (conj text "")
+                       :else text)
+                     [] true)))
 
           (blank? i) (if (and (empty? moved) gap? (seq out) (str/blank? (peek out)))
                        (recur (inc i) out [] true)
@@ -200,8 +202,9 @@
           :else (recur (inc i) (conj out (nth lines i)) moved false))))))
 
 (defn plain-body
-  "A part of a plain-text filing as text: without its SGML tags, with the
-   paragraphs that run over a page in one piece (see plain-pages)."
+  "A part of a plain-text filing as text: without its SGML tags and page
+   numbers, with the paragraphs that run over a page in one piece (see
+   plain-pages)."
   [s]
   (-> s plain-pages plain-text str/trim))
 
