@@ -230,13 +230,25 @@
   "Given a seq of cell strings for one column, return the best typed vector.
    A column is numeric when every cell that is neither blank nor a dash
    placeholder (\"—\", \"–\", \"-\") parses as a number; blanks and dashes
-   then become nil. Otherwise the strings are returned unchanged."
+   then become nil. Otherwise the strings are returned unchanged. With
+   labels? true, for the first column of a table, the marks of notes
+   (\"(1)\", \"(2)\") are no negative numbers."
+  ([cells] (infer-column cells false))
+  ([cells labels?]
+   (let [missing? #(or (str/blank? %) (dash-placeholder? %))
+         values (remove missing? cells)]
+     (if (and (seq values)
+              (every? parse-number values)
+              (not (and labels? (every? #(re-matches #"\(\d{1,2}\)" (str/trim %)) values))))
+       (mapv #(when-not (missing? %) (parse-number %)) cells)
+       (vec cells)))))
+
+(defn- dashes-only?
+  "True for a column with a dash placeholder and nothing else: no value in
+   any row."
   [cells]
-  (let [missing? #(or (str/blank? %) (dash-placeholder? %))
-        values (remove missing? cells)]
-    (if (and (seq values) (every? parse-number values))
-      (mapv #(when-not (missing? %) (parse-number %)) cells)
-      (vec cells))))
+  (let [values (remove str/blank? cells)]
+    (boolean (and (seq values) (every? dash-placeholder? values)))))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Table filtering — skip layout/navigation tables
@@ -251,12 +263,14 @@
   "Return true if a table appears to be layout/navigation rather than data.
    Heuristics: no data rows, every data row has fewer than 2 non-blank
    cells, or the rows (the header, if given, included) are the entries of a
-   list: a mark and a text. The minimum number of data rows is governed by
-   :min-rows in extract-tables, not here."
+   list: a mark and a text. So is a table with check boxes (the cover
+   page) or with the \"/s/\" of a signature. The minimum number of data rows
+   is governed by :min-rows in extract-tables, not here."
   ([data-rows] (layout-table? nil data-rows))
   ([header-row data-rows]
    (or (empty? data-rows)
        (every? #(< (count (remove str/blank? %)) 2) data-rows)
+       (boolean (some #(re-find #"[☐☑☒]|(?:^|\s)/s/\s" %) (apply concat header-row data-rows)))
        (every? (fn [row]
                  (let [[mark & more] (remove str/blank? row)]
                    (and (re-matches list-mark mark) (<= (count more) 1))))
@@ -430,6 +444,26 @@
           header-row
           sub-rows))
 
+(defn- header-lines-above
+  "The texts to put before the column names, one per group, from the rows
+   right above the header that have a single cell over two or more header
+   cells, not over the label column: \"Year Ended December 31,\" above
+   \"2025\" and \"2024\". above are the {:cells :spans} rows before the
+   header, header its padded cells; at most two rows count."
+  [groups above header]
+  (let [filled (set (keep-indexed (fn [i c] (when-not (str/blank? c) i)) header))
+        over (fn [{:keys [cells spans]}]
+               (let [[p & more] (keep-indexed (fn [i c] (when-not (str/blank? c) i)) cells)
+                     [s e :as span] (first (filter #(= p (first %)) spans))]
+                 (when (and p (not more) span (pos? s)
+                            (<= 2 (count (filter #(and (<= s %) (< % e)) filled))))
+                   {:text (cells p) :range span})))
+        lines (->> (reverse above) (map over) (take-while some?) (take 2) reverse)]
+    (mapv (fn [{[hs] :header-range}]
+            (str/join " " (keep (fn [{:keys [text] [s e] :range}] (when (and (<= s hs) (< hs e)) text))
+                                lines)))
+          groups)))
+
 (defn- repeated-header-rows
   "The indices of the grid data rows that repeat the header: a table that
    runs over several pages, or shows one period below the other, has its
@@ -521,7 +555,13 @@
                             (ds/new-column nm vals m)
                             (ds/new-column nm vals)))
                         col-names
-                        (map infer-column col-seqs)
+                        (let [typed (map-indexed (fn [ci cells] (infer-column cells (zero? ci))) col-seqs)]
+                          ;; no values at all in a column of a table of numbers
+                          (if (some #(some number? %) typed)
+                            (map (fn [cells column]
+                                   (if (dashes-only? cells) (mapv (constantly nil) cells) column))
+                                 col-seqs typed)
+                            typed))
                         (concat (or col-metas []) (repeat nil)))]
        (ds/new-dataset {:dataset-name (str "table-" table-idx)} columns)))))
 
@@ -597,7 +637,9 @@
             n-sub (sub-header-count groups data)
             sub-rows (subvec data 0 n-sub)
             header-row (fold-sub-headers groups
-                                         (group-row groups :header-range header)
+                                         (mapv (fn [above h] (str/trim (str above " " h)))
+                                               (header-lines-above groups (subvec rows 0 header-idx) header)
+                                               (group-row groups :header-range header))
                                          sub-rows)
             body (subvec data n-sub)
             repeated (repeated-header-rows groups header sub-rows body)
@@ -641,11 +683,16 @@
      - a header row that the table repeats further down, as tables over
        several pages or with one period below the other do, is left out
        there, with its sub-header rows
+     - a row right above the header with a single cell over two or more
+       header cells (\"Year Ended December 31,\" over the years) is put
+       before the names of those columns
      - \"$\", \"(\", \")\" and \"%\" in cells of their own are merged into the
        adjacent number
      - a column whose cells are all numbers, blanks or dash placeholders
        (\"—\", \"–\", \"-\") is numeric: commas, currency symbols and \"%\"
-       are stripped, parentheses mean negative, blanks and dashes are nil
+       are stripped, parentheses mean negative, blanks and dashes are nil;
+       so is a column of dashes only, when another column has numbers, but
+       not the marks of notes in the first column (\"(1)\", \"(2)\")
      - a numeric column whose cells carry one agreed iXBRL tagging gets
        {:unit :scale} column metadata — (meta (ds/column d \"2026\")) =>
        {:unit \"USD\" :scale 6 …} means the values are USD in millions
@@ -655,7 +702,8 @@
        filings and mixed-tagged columns carry no metadata
 
    Tables that appear to be layout/navigation (no data row with at least two
-   non-blank cells) are automatically filtered out.
+   non-blank cells, a list, the check boxes of the cover page, signatures)
+   are automatically filtered out.
 
    Returns nil (for :n) or an empty seq when the filing has no HTML content
    or the HTML contains no tables.

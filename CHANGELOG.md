@@ -11,6 +11,10 @@ All notable changes to edgarjure are documented here.
   - Cells that hold only a zero-width space, as the filings of one filing agent do, are empty. Before, such a row was the header, and the columns were named `"​"`, `"​_1"`, `"​_2"`.
   - In a table that begins with an empty column, rows of text are data. Before, they were all taken for header lines, and a list of exhibits with its descriptions was no table at all.
   - A list set as a table, bullets or the marks of notes (`(1)`, `*`) with their texts, is no table.
+  - A line above the header with a single cell over several columns, `Year Ended December 31,` above `2025` and `2024`, is part of their names: `"Year Ended December 31, 2025"`. Before, the line was dropped, since the header is the first row with two cells. **The names of such columns change** (in about 2,000 of the 6,700 tables of these filings).
+  - The check boxes of the cover page and blocks of signatures (`/s/`) are no tables (173 of them in these filings).
+  - A column with nothing but dashes has no values (nil) when the table has numbers in another column. Before, it was a column of the text `"—"`.
+  - The marks of notes in the first column, `(1)`, `(2)`, stay text. Before, they were the numbers -1, -2.
 - `download-batch!` downloads `:parallelism` tickers at the same time, whatever the number, and starts the next ticker as soon as one is done. Before, no more than the number of processors plus two ran at a time, and each group of `:parallelism` tickers waited for its slowest one.
 
 ### Fixed

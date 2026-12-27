@@ -796,3 +796,47 @@
     (is (= [] (tables-of (tr "" "●" "First.") (tr "" "●" "Second.") (tr "" "●" "Third.")))))
   (testing "a numbered table with figures stays"
     (is (= 1 (count (tables-of (tr "No." "Name" "Shares") (tr "1." "Smith" "100") (tr "2." "Jones" "200")))))))
+
+(deftest header-line-above-test
+  (testing "a single cell over the years, above the header, goes into the column names"
+    (let [[d] (tables-of "<tr><td></td><td colspan=\"2\">Year Ended December 31,</td></tr>"
+                         (tr "" "2025" "2024")
+                         (tr "Sales" "10" "9")
+                         (tr "Costs" "7" "6"))]
+      (is (= ["col_0" "Year Ended December 31, 2025" "Year Ended December 31, 2024"] (ds/column-names d)))
+      (is (= [["Sales" 10 9] ["Costs" 7 6]] (rows-of d)))))
+  (testing "only over the columns it spans"
+    (let [[d] (tables-of "<tr><td></td><td colspan=\"2\">Fair Value</td><td></td></tr>"
+                         (tr "" "Level 1" "Level 2" "Cost")
+                         (tr "Bonds" "10" "9" "18")
+                         (tr "Funds" "7" "6" "12"))]
+      (is (= ["col_0" "Fair Value Level 1" "Fair Value Level 2" "Cost"] (ds/column-names d)))))
+  (testing "a title over the whole table, label column included, is none"
+    (let [[d] (tables-of "<tr><td colspan=\"3\">Results of Operations</td></tr>"
+                         (tr "" "2025" "2024")
+                         (tr "Sales" "10" "9")
+                         (tr "Costs" "7" "6"))]
+      (is (= ["col_0" "2025" "2024"] (ds/column-names d))))))
+
+(deftest note-marks-and-dashes-test
+  (testing "note marks in the first column are no negative numbers"
+    (let [[d] (tables-of (tr "" "Plan" "Shares") (tr "(1)" "Pension" "100") (tr "(2)" "Savings" "200"))]
+      (is (= [["(1)" "Pension" 100] ["(2)" "Savings" 200]] (rows-of d)))))
+  (testing "in a later column they are amounts"
+    (let [[d] (tables-of (tr "" "2025" "2024") (tr "Loss" "(1)" "(2)") (tr "Other" "(3)" "(4)"))]
+      (is (= [["Loss" -1 -2] ["Other" -3 -4]] (rows-of d)))))
+  (testing "a column with nothing but dashes has no values, in a table of numbers"
+    (let [[d] (tables-of (tr "" "2025" "2024") (tr "Sales" "10" "—") (tr "Costs" "7" "—"))]
+      (is (= [["Sales" 10 nil] ["Costs" 7 nil]] (rows-of d)))))
+  (testing "in a table of text the dashes stay"
+    (let [[d] (tables-of (tr "Name" "Role" "Since") (tr "Smith" "Director" "—") (tr "Jones" "Chair" "—"))]
+      (is (= [["Smith" "Director" "—"] ["Jones" "Chair" "—"]] (rows-of d))))))
+
+(deftest cover-page-and-signatures-test
+  (testing "the check boxes of the cover page are no data table"
+    (is (= [] (tables-of (tr "Large accelerated filer" "☒" "Accelerated filer" "☐")
+                         (tr "Non-accelerated filer" "☐" "Smaller reporting company" "☐")))))
+  (testing "nor is a block of signatures"
+    (is (= [] (tables-of (tr "Signature" "Title" "Date")
+                         (tr "/s/ Jane Smith" "Chief Executive Officer" "February 26, 2026")
+                         (tr "/s/ John Jones" "Chief Financial Officer" "February 26, 2026"))))))
