@@ -1536,7 +1536,15 @@ Operating income improved year over year.")
       (is (= "Sales went up." (get-in items ["7" :text])))
       (testing "a subheading that is no part of the title stays in the text"
         (is (= "FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA" (get-in items ["8" :title])))
-        (is (str/starts-with? (get-in items ["8" :text]) "RESULTS OF OPERATIONS"))))))
+        (is (str/starts-with? (get-in items ["8" :text]) "RESULTS OF OPERATIONS")))))
+  (testing "CIK 1040616, 1999: \"OF OPERATION\" on the second line, without the s"
+    (let [items (#'extract/extract-items-text
+                 (str "ITEM 7.  MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS\n"
+                      "OF OPERATION.\n\n     See the discussion in the Annual Report.\n\n"
+                      "ITEM 8.  FINANCIAL STATEMENTS AND SUPPLEMENTARY DATA\n\nSee below.\n")
+                 #{"7"} {:items-map extract/items-10k})]
+      (is (str/starts-with? (get-in items ["7" :title]) "MANAGEMENT'S DISCUSSION AND ANALYSIS OF FINANCIAL CONDITION AND RESULTS OF OPERATION"))
+      (is (= "See the discussion in the Annual Report." (get-in items ["7" :text]))))))
 
 (deftest items-of-form-8k-in-a-list-of-reports-test
   (testing "\"Item 7. Financial Statements and Exhibits\" of an 8-K does not end Item 14"
@@ -1858,6 +1866,14 @@ Operating income improved year over year.")
         (is (= "BUSINESS" (first (items "1"))))
         (is (str/starts-with? (second (items "1")) "THE COMPANY\n\nWe make widgets"))
         (is (str/ends-with? (second (items "1")) "everywhere."))))
+    (testing "CIK 350737, 2004: \"1. Business\" below PART I, without the word Item"
+      (let [items (f (str "                Part I\n\n1. Business\n\n     General:  " business rest-of))]
+        (is (= "Business" (first (items "1"))))
+        (is (str/starts-with? (second (items "1")) "General:  We make widgets")))
+      (testing "but a sentence that begins with the word is text"
+        (let [items (f (str "PART I\n\nBusiness was good in all regions.\n\n" business rest-of))]
+          (is (= "" (first (items "1"))))
+          (is (str/starts-with? (second (items "1")) "Business was good")))))
     (testing "PART I alone: the title is blank; MasTec 1998: BUSINESS alone"
       (is (= "" (first ((f (str "PART I\n\n" business rest-of)) "1"))))
       (is (= "BUSINESS" (first ((f (str "Cover page.\n\n            BUSINESS\n\nGeneral\n\n" business rest-of)) "1")))))

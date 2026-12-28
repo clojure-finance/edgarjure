@@ -967,11 +967,13 @@
 
 (defn- title-words
   "The words of a title in lower case, to compare titles: without \"the\" and
-   the possessive, and with one word for the owners of the company."
+   the possessive, with one word for the owners of the company and with
+   \"operation\" for \"operations\", since filings write both."
   [s]
   (->> (-> (str/lower-case (str s))
            (str/replace #"['’]s\b" "")
-           (str/replace #"shareholder|shareowner|stockholder" "stockholder"))
+           (str/replace #"shareholder|shareowner|stockholder" "stockholder")
+           (str/replace #"\boperations\b" "operation"))
        (re-seq #"[a-z]+")
        (remove #{"the"})
        vec))
@@ -2184,9 +2186,9 @@
                              (not-any? #(and (not= "I" (:part %)) (< (long start) (long (:start %)) (long (:start nxt))))
                                        parts))))]
         (when-let [{:keys [start end title]} (first (filter begins? lines))]
-          (let [;; "BUSINESS" on the next line with text, below PART I
+          (let [;; "BUSINESS" or "1. Business" on the next line with text, below PART I
                 [below line] (when-not title
-                               (re-find #"^\s*\n[ \t]*((?:DESCRIPTION[ \t]+OF[ \t]+)?(?:THE[ \t]+)?BUSINESS)\.?[ \t]*(?=\r?\n)"
+                               (re-find #"(?i)^\s*\n[ \t]*(?:1[.:]?[ \t]+)?((?:DESCRIPTION[ \t]+OF[ \t]+)?(?:THE[ \t]+)?BUSINESS)\.?[ \t]*(?=\r?\n)"
                                         (subs text end (min (count text) (+ (long end) 400)))))]
             {:item-id "1"
              :title (str/replace (or title line "") #"\s+" " ")

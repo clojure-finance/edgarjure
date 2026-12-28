@@ -14,6 +14,7 @@ All notable changes to edgarjure are documented here.
   - Not found: a header of a filing without page breaks of any kind, and the footers of the financial statements (`See accompanying notes`), which stand on too few pages. A title that stands at the top of many pages is taken for a header (`REPORT OF INDEPENDENT REGISTERED PUBLIC ACCOUNTING FIRM` in a filing with six such reports), and so is the heading `Table of Contents` of the contents page itself.
 
 ### Fixed
+- `e/items`, plain-text filings: the second line of the title of the MD&A no longer begins its text when the filing writes `OF OPERATION` without the s (17 of 956 random 10-Ks of 1996 to 2006), and `1. Business` or `Business` on the line below `Part I` is the title of Item 1 (the title was blank and the line stood in the text).
 - `e/items`, `e/text` and `e/tables` no longer end in a `StackOverflowError` on a filing whose HTML is nested a thousand levels deep. A 10-K of 2005 with 1,398 `<PAGE>` tags, none of them closed, had each page inside the one before. A `<page>` element is now read as empty, with its content behind it, and inline elements nested more than 100 levels deep (`<font>` that is never closed) give way to their content; neither changes the text. A document that is still more than 250 levels deep throws `ex-info` with `:type :edgar.text/nested-too-deeply` and the `:depth`.
 
 ## [0.5.14] — 2026-12-27
