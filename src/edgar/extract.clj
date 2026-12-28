@@ -2163,7 +2163,8 @@
    \"BUSINESS\" alone, with 1,500 characters up to the next heading, which
    must be that of Item 1A, 1B or 2, and no other PART line between them (as
    in a table of contents). The title is \"BUSINESS\" when the filing says so
-   there, else blank. headings are those found, in order. Returns the heading
+   there, in any case and after a \"1.\" perhaps on the line below PART I,
+   else blank. headings are those found, in order. Returns the heading
    or nil. See part-one-item for HTML."
   [^String text headings]
   (let [size (fn [[h nxt]] (- (long (if nxt (:start nxt) (count text))) (long (:end h))))
