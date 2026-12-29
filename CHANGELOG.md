@@ -4,6 +4,8 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+## [0.5.15] — 2026-12-29
+
 ### Added
 - `e/exec-comp` reads executive pay: the Summary Compensation Table of a proxy statement (or of a 10-K with the table in its Item 11) as a dataset with one row per executive and fiscal year: `(e/exec-comp (e/filing "AAPL" :form "DEF 14A"))`. Columns `:name :position :year :salary :bonus :stock-awards :option-awards :non-equity-incentive :pension-change :other :total :adds-up?`; the last one says whether the parts sum to the total. The table is untagged HTML in as many layouts as there are companies. Read: names and positions in one cell, in two or on lines of their own, years in either order or stacked in a cell, raised and bracketed marks of notes, headers over several rows, two columns of stock awards, a second total without the change in pension value, and tables cut by a page break. Checked on 355 random proxy statements of 2008 to 2026: found in 286 of the 290 that mention the table, 98% of 2,894 rows add up (97.7% on the half not looked at during the work), and of the 76 filings that tag the pay of the chief executive in XBRL, 74 have the same total in the table and two tag another number than their table shows. Tables set in plain text are not read. New namespace `edgar.forms.def14a`.
 - `e/obj` parses three more forms:
@@ -596,7 +598,8 @@ Initial release.
 - HTTP layer: SEC User-Agent identity (`e/init!`), 10 requests/second rate limiter, in-memory TTL cache, retry with exponential backoff on 429/5xx.
 - Four unused dependencies (`next.jdbc`, `honeysql`, `sqlite-jdbc`, `datajure`) moved to an optional `:future` alias.
 
-[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.14...HEAD
+[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.15...HEAD
+[0.5.15]: https://github.com/clojure-finance/edgarjure/compare/v0.5.14...v0.5.15
 [0.5.14]: https://github.com/clojure-finance/edgarjure/compare/v0.5.13...v0.5.14
 [0.5.13]: https://github.com/clojure-finance/edgarjure/compare/v0.5.12...v0.5.13
 [0.5.12]: https://github.com/clojure-finance/edgarjure/compare/v0.5.11...v0.5.12
