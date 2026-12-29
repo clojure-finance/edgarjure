@@ -8,6 +8,9 @@ pom.xml
 
 # REPL / editor
 .nrepl-port
+.nrepl-history
+*.swp
+*~
 .calva/
 .clojure-mcp/
 
@@ -25,7 +28,7 @@ Thumbs.db
 .vscode/
 
 # Data / output
-data/
+/data/
 *.db
 *.sqlite
 
@@ -36,4 +39,4 @@ secrets.edn
 # Internal docs
 PROJECT_SUMMARY.md
 ROADMAP.md
-doc/
+/doc/
