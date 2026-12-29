@@ -9,7 +9,7 @@
    nothing, so \"<font>O</font>ur\" is \"Our\"."
   (:require [clojure.string :as str]
             [hickory.core :as hickory])
-  (:import [org.jsoup.nodes Element Node]
+  (:import [org.jsoup.nodes Element Node TextNode]
            [org.jsoup.select NodeTraversor NodeVisitor]))
 
 ;;; ---------------------------------------------------------------------------
@@ -227,9 +227,9 @@
 ;;; ---------------------------------------------------------------------------
 
 (def ^:private deep-level
-  "Below this level, inline elements are taken out of a tree. Of 400 sampled
-   10-Ks in HTML, none has more than 83 levels once its <page> elements are
-   empty."
+  "Below this level, inline elements and needless <div>s are taken out of a
+   tree. Of 400 sampled 10-Ks in HTML, none has more than 83 levels once its
+   <page> elements are empty."
   100)
 
 (def ^:private deepest-level
@@ -256,12 +256,35 @@
      root)
     {:depth @depth :deep (vec deep)}))
 
+(defn- style-matches?
+  "True when the style attribute of a jsoup element matches re."
+  [^Element element re]
+  (boolean (re-find re (.attr element "style"))))
+
+(defn- wrapper?
+  "True for a <div> that begins and ends with another <div>, whose breaks are
+   then its own too: a <div> around a single one, or one that is only closed
+   after all that follows it. One that is the target of a link or sets a page
+   break is none."
+  [^Element element]
+  (let [content (remove #(and (instance? TextNode %) (str/blank? (.getWholeText ^TextNode %)))
+                        (.childNodes element))
+        block-div? (fn [node]
+                     (and (instance? Element node)
+                          (= "div" (.normalName ^Element node))
+                          (not (style-matches? node #"(?i)\bdisplay\s*:\s*inline"))))]
+    (and (= "div" (.normalName element))
+         (block-div? (first content))
+         (block-div? (last content))
+         (not (.hasAttr element "id"))
+         (not (style-matches? element #"(?i)\bbreak-(?:before|after)\b")))))
+
 (defn parse-html
   "The hickory tree of an HTML document. A <page> element is left empty, with
-   its content behind it, and inline elements nested more than deep-level
-   deep give way to their content: neither changes the text. Throws ex-info
-   with :type ::nested-too-deeply for a document that is still too deep to
-   read."
+   its content behind it. Elements nested more than deep-level deep give way
+   to their content when they are inline or a <div> that begins and ends with
+   another one. None of this changes the text. Throws ex-info with :type
+   ::nested-too-deeply for a document that is still too deep to read."
   [^String html]
   (let [doc (hickory/parse html)]
     (doseq [^Element page (.select doc "page")]
@@ -271,6 +294,10 @@
       (when (< (long deep-level) (long depth))
         (doseq [^Element element deep
                 :when (not (structure-tags (keyword (.normalName element))))]
+          (.unwrap element))
+        ;; after the inline elements, which may stand between two of them
+        (doseq [^Element element deep
+                :when (wrapper? element)]
           (.unwrap element))
         (let [depth (:depth (levels doc))]
           (when (< (long deepest-level) (long depth))

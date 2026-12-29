@@ -234,10 +234,28 @@
     (testing "as far as it is not too deep, the tree is that of the parser"
       (let [html (nested "font" 50)]
         (is (= (parse html) (text/parse-html html)))))
+    (testing "so are <div>s that hold nothing but another one, also with an inline element between them"
+      (is (= "One.\n\nTwo." (text-in "div" 5000) (text-in "div><font" 2000))))
+    (testing "and <div>s that are only closed at the end of the document"
+      (let [html (fn [n] (str (str/join (for [i (range n)] (str "<div><div>Text " i ".</div><br>and<br>")))
+                              "<div>End.</div>" (str/join (repeat n "</div>"))))]
+        (is (= (str (str/join (for [i (range 1000)] (str "Text " i ".\n\nand\n\n"))) "End.")
+               (text/html-text (text/parse-html (html 1000)))))))
+    (testing "a deep <div> with text of its own at one end stays, and so does one that a link leads to or that begins a page"
+      (let [deep (fn [html] (text/parse-html (str (str/join (repeat 110 "<div>")) html)))
+            divs (fn [html] (count (filter #(= :div (:tag %)) (tree-seq map? :content (deep html)))))
+            plain (divs "<div>One.</div>")]
+        (is (= "One.\n\nTwo.\n\nThree." (text/html-text (deep "<div>One.<div><div>Two.</div></div>Three.</div>"))))
+        (is (= "One. Two. Three." (text/html-text (deep "<div>One. <div style=\"display:inline\">Two.</div> Three.</div>"))))
+        (is (= "One.\n\nTwo." (text/html-text (deep "One.<div><div style=\"display: inline\">Two.</div></div>"))))
+        (is (= plain (divs "<div><div>One.</div></div>")))
+        (is (= (inc plain)
+               (divs "<div id=\"item1\"><div>One.</div></div>")
+               (divs "<div style=\"page-break-before: always\"><div>One.</div></div>")))))
     (testing "block elements nested too deeply are a failure that can be caught"
-      (is (= "One.\n\nTwo." (text-in "div" 200)))
+      (is (= "One.\n\nTwo." (text-in "blockquote" 200)))
       (is (= :edgar.text/nested-too-deeply
-             (try (text-in "div" 2000) (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))))))
+             (try (text-in "blockquote" 2000) (catch clojure.lang.ExceptionInfo e (:type (ex-data e)))))))))
 
 (deftest running-headers-test
   (let [page (fn [n & header] (str "<p>" n "</p><p><a href=\"#toc\">Table of Contents</a></p>"
