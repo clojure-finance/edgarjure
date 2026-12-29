@@ -4,6 +4,8 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+## [0.5.16] — 2026-12-29
+
 ### Fixed
 - `e/items`, `e/text` and `e/tables` read filings again whose HTML has hundreds of `<div>` elements inside each other. 0.5.15 refused them with `:edgar.text/nested-too-deeply`: 8 of the 109,450 10-Ks (variants and amendments included) of 2001 to 2010, seven of them filed between December 2008 and March 2009 (FPIC Insurance, ATC Technology). A `<div>` more than 100 levels deep that begins and ends with another `<div>` now gives way to its content, which does not change the text, and all 8 are read. (The deeply nested filings were found by counting tags.) In 37 of these, the 16 deepest and a sample of the rest, all items, the text and the tables are the same as those read from the unchanged document.
 
@@ -601,7 +603,8 @@ Initial release.
 - HTTP layer: SEC User-Agent identity (`e/init!`), 10 requests/second rate limiter, in-memory TTL cache, retry with exponential backoff on 429/5xx.
 - Four unused dependencies (`next.jdbc`, `honeysql`, `sqlite-jdbc`, `datajure`) moved to an optional `:future` alias.
 
-[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.15...HEAD
+[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.16...HEAD
+[0.5.16]: https://github.com/clojure-finance/edgarjure/compare/v0.5.15...v0.5.16
 [0.5.15]: https://github.com/clojure-finance/edgarjure/compare/v0.5.14...v0.5.15
 [0.5.14]: https://github.com/clojure-finance/edgarjure/compare/v0.5.13...v0.5.14
 [0.5.13]: https://github.com/clojure-finance/edgarjure/compare/v0.5.12...v0.5.13
