@@ -1222,6 +1222,27 @@
 ;;; EDN concept files
 ;;; ---------------------------------------------------------------------------
 
+(deftest research-and-development-tags-test
+  (let [rd (fn [& concepts]
+             (with-redefs [company/company-cik identity
+                           xbrl/get-facts-dataset
+                           (fn [_ & _]
+                             (ds/->dataset
+                              (vec (for [[concept val] concepts]
+                                     {:taxonomy "us-gaap" :concept concept :unit "USD" :val val
+                                      :start "2025-01-01" :end "2025-12-31" :form "10-K"
+                                      :filed "2026-02-15" :accn "a" :fy 2025 :fp "FY" :frame nil
+                                      :label "" :description ""}))))]
+               (->> (ds/rows (fin/income-statement "X" :industry :standard))
+                    (filter #(= "R&D Expense" (:line-item %)))
+                    (mapv :val))))]
+    (testing "R&D without acquired in-process research, also of software, is R&D"
+      (is (= [40.0] (rd ["ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost" 40.0])))
+      (is (= [30.0] (rd ["ResearchAndDevelopmentExpenseSoftwareExcludingAcquiredInProcessCost" 30.0]))))
+    (testing "the total comes first"
+      (is (= [50.0] (rd ["ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost" 40.0]
+                        ["ResearchAndDevelopmentExpense" 50.0]))))))
+
 (deftest concept-chains-loaded-from-edn-test
   (testing "standard chains have the expected shape [[label c1 c2 ...] ...]"
     (is (vector? fin/income-statement-concepts))
