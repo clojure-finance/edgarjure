@@ -1,10 +1,11 @@
 (ns edgar.ratios
-  "Financial ratios per fiscal year, computed from the three statements of
-   edgar.financials.
+  "Financial ratios per fiscal year, or per quarter over the last twelve
+   months, computed from the three statements of edgar.financials.
 
    The statements are those of :view :compustat, so every ratio uses the
    values first reported in the year's own 10-K, not later restatements: the
-   ratio of a year is what a reader of that 10-K could compute. Debt comes
+   ratio of a year is what a reader of that 10-K could compute. The quarters
+   between are from the 10-Qs, latest version of each value. Debt comes
    from the rules of that view (\"DLTT (Compustat)\" and \"DLC (Compustat)\"),
    which include lease liabilities.
 
@@ -29,7 +30,7 @@
    ["Quick Assets" [:- "Current Assets" [:opt "Inventory"]]]])
 
 (def averaged-items
-  "Balance sheet items whose average over the fiscal year is a line item of
+  "Balance sheet items whose average over the twelve months is a line item of
    its own, \"Average <label>\"."
   ["Total Assets" "Stockholders Equity"])
 
@@ -75,17 +76,25 @@
                                           (assoc m (:line-item r) r))))
                                     {} group)])))))
 
-(defn- year-before
-  "The balance sheet date one fiscal year before end, among ends (ISO date
-   strings): 350 to 380 days earlier, which holds for 52- and 53-week years."
-  [ends end]
+(defn- opening-balance
+  "The value of a balance sheet item twelve months before end: on the date 350
+   to 380 days earlier (which holds for 52- and 53-week years) that is nearest
+   to a year. A date with total assets, a balance sheet, comes before one
+   without: filings tag single items on other days too (equity on January 1
+   after a change of accounting rules, an acquisition)."
+  [balances label end]
   (let [t (util/parse-date end)]
-    (first (filter #(<= 350 (util/days-between (util/parse-date %) t) 380) ends))))
+    (->> (for [[date items] balances
+               :let [v (get-in items [label :val])
+                     days (util/days-between (util/parse-date date) t)]
+               :when (and v (<= 350 days 380))]
+           [(if (get items "Total Assets") 0 1) (abs (- (long days) 365)) date v])
+         sort first last)))
 
 (defn- with-averages
-  [items opening]
+  [items balances end]
   (reduce (fn [m label]
-            (let [a (get-in opening [label :val])
+            (let [a (opening-balance balances label end)
                   b (get-in m [label :val])]
               (cond-> m
                 (and a b) (assoc (str "Average " label) {:val (/ (+ (double a) (double b)) 2.0)}))))
@@ -109,42 +118,64 @@
         :when (and n d (pos? (double d)))]
     {:end end :ratio ratio :val (/ (double n) (double d)) :numerator n :denominator d}))
 
+(defn- statements
+  "The balances and flows of a company by date for one form, as {:balances
+   {end {line-item row}} :flows {end {line-item row}}}. The flows of a 10-Q are
+   the sums over the twelve months up to its quarter end."
+  [cik form as-of industry]
+  (let [{:keys [income-statement balance-sheet cash-flow]}
+        (financials/get-financials cik :form form :view :compustat :as-of as-of
+                                   :industry industry)
+        rows #(ds/rows % {:nil-missing? true})
+        flow-rows (if (= form "10-Q")
+                    (fn [statement]
+                      (for [r (rows statement) :when (some? (:val-ltm r))]
+                        (assoc r :val (:val-ltm r))))
+                    rows)
+        unit (main-unit (rows balance-sheet))
+        ltm? (= form "10-Q")]
+    {:balances (by-year-end (rows balance-sheet) unit false)
+     :flows (merge-with merge
+                        (by-year-end (flow-rows income-statement) unit (not ltm?))
+                        (by-year-end (flow-rows cash-flow) unit (not ltm?)))}))
+
 (defn ratios
   "Financial ratios of a company per fiscal year, as a long-format dataset
-   with the columns :end (fiscal year end), :ratio, :val, :numerator and
-   :denominator (the two values the ratio was computed from), newest year
-   first. See definitions for the ratios and derived-items for what EBITDA,
-   Debt, Net Debt and Quick Assets are.
+   with the columns :end (end of the period), :ratio, :val, :numerator and
+   :denominator (the two values the ratio was computed from), newest first.
+   See definitions for the ratios and derived-items for what EBITDA, Debt,
+   Net Debt and Quick Assets are.
 
    Options:
-     :shape    - :long (default) or :wide (one row per year, one column per
+     :form     - \"10-K\" (default): one period per fiscal year; \"10-Q\": one
+                 per quarter, income and cash flows summed over the last
+                 twelve months
+     :shape    - :long (default) or :wide (one row per period, one column per
                  ratio)
      :as-of    - ISO date string: only filings made on or before that day
      :industry - :standard | :bank | :insurance | :reit, as for the income
                  statement (detected from the SIC code when omitted)
 
-   The values are the first-reported ones of the year's 10-K (:view
-   :compustat). ROE, ROA and Asset Turnover divide by the average of the
-   opening and the closing balance, so they start in the company's second
-   year. A ratio whose denominator is zero or negative is left out."
-  [ticker-or-cik & {:keys [shape as-of industry]}]
+   The values of a fiscal year are the first-reported ones of its 10-K (:view
+   :compustat), also with :form \"10-Q\", where the quarters between two
+   fiscal year ends come from the 10-Qs, with the latest version of each
+   value (use :as-of for what was known on a day). ROE, ROA and Asset
+   Turnover divide by the average of the balances at the start and at the end
+   of the twelve months, so they start in the company's second year. A ratio
+   whose denominator is zero or negative is left out."
+  [ticker-or-cik & {:keys [form shape as-of industry]}]
   (let [cik (company/company-cik ticker-or-cik)
-        {:keys [income-statement balance-sheet cash-flow]}
-        (financials/get-financials cik :form "10-K" :view :compustat :as-of as-of
-                                   :industry industry)
-        rows #(ds/rows % {:nil-missing? true})
-        unit (main-unit (rows balance-sheet))
-        balances (by-year-end (rows balance-sheet) unit false)
-        flows (merge-with merge
-                          (by-year-end (rows income-statement) unit true)
-                          (by-year-end (rows cash-flow) unit true))
-        ends (sort #(compare %2 %1) (keys flows))
+        years (statements cik "10-K" as-of industry)
+        quarters (when (= form "10-Q") (statements cik "10-Q" as-of industry))
+        ;; the 10-K has the last word on a fiscal year end
+        balances (merge (:balances quarters) (:balances years))
+        flows (merge (:flows quarters) (:flows years))
         out (vec (mapcat (fn [end]
                            (-> (merge (balances end) (flows end))
-                               (with-averages (balances (year-before (keys balances) end)))
+                               (with-averages balances end)
                                with-derived
                                (->> (year-ratios end))))
-                         ends))]
+                         (sort #(compare %2 %1) (keys flows))))]
     (if (= shape :wide)
       (let [order (into {} (map-indexed (fn [i d] [(:ratio d) i])) definitions)]
         (util/ordered-dataset

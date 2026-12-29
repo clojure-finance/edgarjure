@@ -16,6 +16,8 @@
             [edgar.filings :as filings]
             [edgar.filing :as filing]
             [edgar.forms]
+            [edgar.forms.def14a :as def14a]
+            [edgar.funds :as funds]
             [edgar.extract :as extract]
             [edgar.xbrl :as xbrl]
             [edgar.financials :as financials]
@@ -312,6 +314,42 @@
 ;;; Filing content
 ;;; ---------------------------------------------------------------------------
 
+(defn fund
+  "Look up a mutual fund or ETF by ticker, series id or class id. A fund is a
+   series of a trust, and the trust has the CIK; e/cik does not know fund
+   tickers. Returns nil for a fund that the SEC's list does not have (it
+   leaves out unit trusts such as SPY, which are companies to the SEC: use
+   e/filings).
+   Example:
+     (e/fund \"VOO\")
+     ;=> {:cik \"0000036405\" :series-id \"S000002839\" :class-id \"C000092055\"
+     ;    :ticker \"VOO\" :classes [{:class-id \"C000007773\" :ticker \"VFINX\"} ...]}"
+  [ticker-or-id]
+  (schema/validate! schema/FundArgs {:fund ticker-or-id})
+  (funds/fund ticker-or-id))
+
+(defn fund-filings
+  "Return a lazy seq of the filings of one fund, newest first; e/filings with
+   the CIK of the trust mixes those of all its funds. The maps work with
+   e/html, e/obj and the other functions on filings.
+   Takes a ticker, a series id (\"S000002839\") or a class id. Throws for an
+   unknown ticker.
+   Options:
+     :form            - exact form type: \"NPORT-P\" (portfolio), \"N-CSR\"
+                        (annual report), \"485BPOS\" (prospectus), ...
+     :start-date      - \"YYYY-MM-DD\"; filed on or after it
+     :end-date        - \"YYYY-MM-DD\"; filed on or before it
+     :include-amends? - also amendments (default false; implied when :form is
+                        one)
+     :limit           - at most n filings
+   Example: the latest public portfolio of a fund
+     (-> (e/fund-filings \"VOO\" :form \"NPORT-P\") first e/obj :holdings)"
+  [ticker-or-id & {:keys [form start-date end-date include-amends? limit]
+                   :or {include-amends? false} :as opts}]
+  (schema/validate! schema/FundFilingsArgs (assoc opts :fund ticker-or-id))
+  (funds/fund-filings ticker-or-id :form form :start-date start-date :end-date end-date
+                      :include-amends? include-amends? :limit limit))
+
 (defn filing-by-accession
   "Hydrate a filing map from an accession number string.
    Accepts dashed (\"XXXXXXXXXX-YY-ZZZZZZ\") or undashed format.
@@ -398,11 +436,30 @@
 (defn obj
   "Parse a filing into a structured form-specific map via the filing-obj
    multimethod, dispatching on :form: Forms 3/4/5 (and amendments), 13F-HR,
-   Schedule 13D/G. Other forms return {:form ... :raw-html ...}; extend with
-   (defmethod edgar.filing/filing-obj \"FORM\" [f] ...)."
+   Schedule 13D/G, NPORT-P (the portfolio of a fund), D (a private
+   placement) and DEF 14A (executive pay). Other forms return {:form ...
+   :raw-html ...}; extend with (defmethod edgar.filing/filing-obj \"FORM\"
+   [f] ...)."
   [filing-map]
   (schema/validate! schema/FilingMapArgs {:filing-map filing-map})
   (filing/filing-obj filing-map))
+
+(defn exec-comp
+  "Return the Summary Compensation Table of a filing, the pay of the top
+   executives, as a dataset with one row per executive and fiscal year, or nil
+   when none is found. For proxy statements (DEF 14A, from 2007 on), and for a
+   10-K that has the table in its Item 11.
+   Columns: :name :position :year :salary :bonus :stock-awards :option-awards
+   :non-equity-incentive :pension-change :other :total :adds-up?
+   Amounts are whole US dollars; a dash in the table is 0, nil means no such
+   column, an empty cell or N/A. The table is read from plain HTML, which
+   every company lays out differently: :adds-up? says whether the parts sum to
+   the total. Where it is false, the filing has a slip or was read wrongly.
+   Example:
+     (e/exec-comp (e/filing \"AAPL\" :form \"DEF 14A\"))"
+  [filing-map]
+  (schema/validate! schema/FilingMapArgs {:filing-map filing-map})
+  (def14a/executive-compensation filing-map))
 
 (defn tables
   "Extract HTML tables from a filing as a seq of tech.ml.dataset objects.
@@ -758,9 +815,9 @@
      :cashflow (:cash-flow stmts)}))
 
 (defn ratios
-  "Return the financial ratios of a company per fiscal year as a long-format
-   dataset: columns :end (fiscal year end), :ratio, :val, :numerator and
-   :denominator, newest year first.
+  "Return the financial ratios of a company per fiscal year, or per quarter
+   over the last twelve months, as a long-format dataset: columns :end (end of
+   the period), :ratio, :val, :numerator and :denominator, newest first.
    Ratios: Gross Margin, Operating Margin, EBITDA Margin, Net Margin, FCF
    Margin, Effective Tax Rate, ROE, ROA, Asset Turnover, Current Ratio, Quick
    Ratio, Debt to Equity, Debt to Assets, Net Debt to EBITDA, Interest
@@ -770,19 +827,26 @@
    debt in current liabilities, lease liabilities included (\"DLTT
    (Compustat)\" + \"DLC (Compustat)\"); EBITDA is operating income plus
    depreciation and amortization. ROE, ROA and Asset Turnover divide by the
-   average of the opening and the closing balance, so they start in the
-   second year. A ratio is left out when one of its parts is missing or its
-   denominator is zero or negative.
+   average of the balances at the start and the end of the twelve months, so
+   they start in the second year. A ratio is left out when one of its parts
+   is missing or its denominator is zero or negative.
    Options:
-     :shape    - :long (default) or :wide (one row per year, one column per
+     :form     - \"10-K\" (default): one period per fiscal year; \"10-Q\": one
+                 per quarter, income and cash flows summed over the last
+                 twelve months. The fiscal year ends among them are the same
+                 as with \"10-K\"; the quarters between come from the 10-Qs,
+                 with the latest version of each value
+     :shape    - :long (default) or :wide (one row per period, one column per
                  ratio)
      :as-of    - ISO date string \"YYYY-MM-DD\": only filings made on or
                  before that day are used
      :industry - :standard | :bank | :insurance | :reit, as for e/income
-   Example: (e/ratios \"AAPL\" :shape :wide)"
-  [ticker-or-cik & {:keys [shape as-of industry] :or {shape :long} :as opts}]
-  (schema/validate! schema/RatiosArgs (assoc opts :ticker-or-cik ticker-or-cik :shape shape))
-  (ratios-ns/ratios ticker-or-cik :shape shape :as-of as-of :industry industry))
+   Example:
+     (e/ratios \"AAPL\" :shape :wide)
+     (e/ratios \"AAPL\" :form \"10-Q\" :shape :wide)"
+  [ticker-or-cik & {:keys [form shape as-of industry] :or {form "10-K" shape :long} :as opts}]
+  (schema/validate! schema/RatiosArgs (assoc opts :ticker-or-cik ticker-or-cik :form form :shape shape))
+  (ratios-ns/ratios ticker-or-cik :form form :shape shape :as-of as-of :industry industry))
 
 (defn ratio-definitions
   "Return what e/ratios computes: {:ratios [{:ratio :numerator :denominator}

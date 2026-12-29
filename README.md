@@ -16,7 +16,7 @@ Pull a company's income statement in two lines. Screen an XBRL line item across 
 
 **Pull financial statements** — income statement, balance sheet, and cash flow, with automatic line-item resolution across different XBRL tags, restatement deduplication, and long or wide output. Four views per statement: as-reported, normalized (default), standardized — imputes missing line items from arithmetic identities (Gross Profit, Free Cash Flow, …) with full provenance — and compustat, which adds line items approximating Compustat item definitions on the income statement and balance sheet. Banks, insurers, and REITs automatically get industry-specific line items. Override the mappings for non-standard filers. For 10-Q data, quarterly and trailing-twelve-month values are derived automatically from YTD figures.
 
-**Compute financial ratios** — margins, returns on equity and assets, liquidity, leverage and interest coverage per fiscal year, from the values each year's 10-K first reported, with the numerator and denominator of every ratio beside it.
+**Compute financial ratios** — margins, returns on equity and assets, liquidity, leverage and interest coverage per fiscal year, from the values each year's 10-K first reported, or per quarter over the last twelve months, with the numerator and denominator of every ratio beside it.
 
 **Backtest without look-ahead bias** — the `:as-of` option on every financial statement and panel query restricts data to what was actually filed on or before a given date. Essential for event studies, strategy backtests, and panel regressions.
 
@@ -29,6 +29,10 @@ Pull a company's income statement in two lines. Screen an XBRL line item across 
 **Read filings** — as HTML, plain text, or structured data. Extract specific sections (MD&A, Risk Factors, any 10-K/10-Q/8-K item) with full section bodies. Parse HTML tables into datasets. Pull exhibits and XBRL linkbase documents.
 
 **Parse insider trades and institutional holdings** — Forms 3, 4, 5 (beneficial ownership, including amendments), Schedules 13D/13G, and 13F-HR come back as structured maps and datasets, ready for ownership analysis.
+
+**See what a mutual fund or ETF owns** — every position of its quarterly N-PORT portfolio, derivatives included, found by the fund's ticker.
+
+**Read executive pay and private placements** — the Summary Compensation Table of a proxy statement as a dataset, and Form D notices (venture rounds, private funds) as maps.
 
 **Download in bulk** — single company or batch, with bounded parallelism, skip-existing, and structured result envelopes reporting success, skip, or error per filing.
 
@@ -240,7 +244,15 @@ clj -M:clerk:nrepl
 
 ;; As a dataset
 (e/filings-dataset "AAPL" :form "10-K")
+
+;; Mutual funds and ETFs: by ticker, series id or class id
+(e/fund "VOO")
+;=> {:cik "0000036405" :series-id "S000002839" :class-id "C000092055" :ticker "VOO"
+;    :classes [{:class-id "C000007773" :ticker "VFINX"} ...]}
+(e/fund-filings "VOO" :form "NPORT-P" :limit 4)   ; only this fund's filings
 ```
+
+A fund is a series of a trust, and only the trust has a CIK: `(e/filings "0000036405" ...)` mixes the filings of all Vanguard index funds, so use `e/fund-filings` for one of them. A few ETFs are unit trusts with a CIK and ticker of their own (SPY, DIA); `e/filings` finds those.
 
 Every map these functions return works directly with `e/html`, `e/text`, `e/items`, `e/obj`, and the exhibit API below. The daily index is the SEC's daily master index: it is complete, but it carries neither the primary document nor 8-K item numbers — call `e/filing-by-accession` for the former, and use `e/search-filings` (whose hits carry `:items`) to filter 8-Ks by item. It is empty for weekends, holidays, future dates, and the current day until the SEC publishes the index around 10 pm ET; it throws when the SEC refuses access (e.g. a missing User-Agent). `e/quarterly-index` reads the quarter's `master.idx` (30–60 MB; not held in the in-memory cache). For `e/search-filings`, a single `:start-date` or `:end-date` works (the other bound defaults to today or 2001-01-01), and `:forms` also matches amendments (`["8-K"]` returns 8-K/A too). EFTS caps search results at 10,000 offsets — narrow the query or date range for exhaustive sweeps.
 
@@ -389,6 +401,7 @@ A 10-K also carries quarterly-footnote figures (e.g. fourth-quarter data sharing
 ;=> |       :end | Gross Margin | Operating Margin | EBITDA Margin | Net Margin | ... |  ROE |  ROA | ... | Debt to Equity | ...
 ;   | 2025-09-27 |        0.469 |            0.320 |         0.348 |      0.269 | ... | 1.71 | 0.31 | ... |           1.52 | ...
 
+(e/ratios "AAPL" :form "10-Q" :shape :wide)   ; one row per quarter, over the last twelve months
 (e/ratios "AAPL")                       ; long: :end :ratio :val :numerator :denominator
 (e/ratios "AAPL" :as-of "2020-01-01")   ; only what was filed by then
 (e/ratio-definitions)                   ; what each ratio is made of
@@ -396,7 +409,9 @@ A 10-K also carries quarterly-footnote figures (e.g. fourth-quarter data sharing
 
 Fifteen ratios per fiscal year: Gross, Operating, EBITDA, Net and FCF Margin, Effective Tax Rate, ROE, ROA, Asset Turnover, Current and Quick Ratio, Debt to Equity, Debt to Assets, Net Debt to EBITDA and Interest Coverage. The long format has the two values each ratio was computed from, so that it can be checked against the filing.
 
-The values are those of `:view :compustat`: what the year's own 10-K reported, never a later restatement, so the ratio of a year is what a reader of that 10-K could compute. Debt is long-term debt plus debt in current liabilities, lease liabilities included (`"DLTT (Compustat)"` + `"DLC (Compustat)"`); EBITDA is operating income plus depreciation and amortization. ROE, ROA and Asset Turnover divide by the average of the opening and the closing balance, so they start in a company's second year. A ratio is left out when one of its parts is missing or its denominator is zero or negative: a return on negative equity says nothing. Annual only; a fiscal year of other than twelve months (a transition period) has no ratios.
+The values are those of `:view :compustat`: what the year's own 10-K reported, never a later restatement, so the ratio of a year is what a reader of that 10-K could compute. Debt is long-term debt plus debt in current liabilities, lease liabilities included (`"DLTT (Compustat)"` + `"DLC (Compustat)"`); EBITDA is operating income plus depreciation and amortization. ROE, ROA and Asset Turnover divide by the average of the opening and the closing balance, so they start in a company's second year. A ratio is left out when one of its parts is missing or its denominator is zero or negative: a return on negative equity says nothing. A fiscal year of other than twelve months (a transition period) has no ratios.
+
+With `:form "10-Q"` there is a period for every quarter end: income and cash flows are the sums of the last four quarters, balances those of the quarter end, averages those of the quarter end and the one a year before. The fiscal year ends among them have the same ratios as without the option. The quarters between come from the 10-Qs, each value in its latest version; `:as-of` gives what was known on a day.
 
 ### Quarterly and LTM Derivation
 
@@ -592,6 +607,48 @@ The 13D and 13G XML schemas spell their fields differently; both normalize to th
 
 Also returned: `:form13f-file-number`, `:other-managers-count`, and on amendments `:amendment-number` and `:amendment-type`. Dollar values are as filed — whole dollars in filings made from January 2023 on, thousands of dollars before.
 
+**NPORT-P — Portfolio of a Mutual Fund or ETF (since 2019):**
+
+```clojure
+(-> (e/fund-filings "VOO" :form "NPORT-P") first e/obj)
+;=> {:form "NPORT-P" :period-of-report "2026-09-30" :fiscal-year-end "2026-12-31"
+;    :registrant {:cik "0000036405" :name "VANGUARD INDEX FUNDS" ...}
+;    :series {:id "S000002839" :name "VANGUARD 500 INDEX FUND" ...}
+;    :net-assets 1.7297785255333E12
+;    :monthly-returns [{:class-id "C000007773" :returns [-0.0765741 2.71106548 -0.3572591]} ...]
+;    :monthly-flows [{:sales 3.18E10 :reinvestment 1955.45 :redemption 1.48E10} ...]
+;    :holdings <tech.ml.dataset>         ; 518 rows
+;    ...}
+```
+
+`:holdings` has one row per position: `:name :title :cusip :isin :ticker :lei :balance :units :currency :value :percent` (of net assets) `:payoff :asset-category :issuer-category :country :restricted? :fair-value-level`, for debt `:maturity :coupon-kind :rate`, and for derivatives `:derivative` (`"forward"`, `"future"`, `"swap"`, `"option"`, ...) with `:underlying :counterparty :notional :unrealized :expiration :put-call :strike` and the two sides of a currency forward. Values are US dollars, percentages in percent. Returns and flows cover the three months up to the date of the portfolio, oldest first. Funds file monthly, and the SEC publishes the last month of each fiscal quarter, 60 days later. Money market funds file another form.
+
+**Form D — Private Placements (since 2009):**
+
+```clojure
+(e/obj (e/filing-by-accession "0002163917-26-000002"))
+;=> {:form "D" :issuer {:cik "0002163917" :name "ACON Latin America Opportunities Fund VI, L.P." ...}
+;    :industry "Pooled Investment Fund" :fund-type "Private Equity Fund"
+;    :total-offering 400000000 :amount-sold 0 :first-sale-date nil :investors 0
+;    :exemptions ["06b" "3C" "3C.7"]     ; Rule 506(b), Investment Company Act 3(c)(7)
+;    :security-types #{:equity :pooled-fund-interests}
+;    :related-persons [{:name "..." :relationships ["Executive Officer"] ...} ...]
+;    ...}
+```
+
+The full list of keys is in the docstring of `edgar.forms.formd/parse-formd`. `:total-offering` and `:remaining` can be `:indefinite`. An amendment (`"D/A"`) names the notice it amends in `:previous-accession-number`. Most issuers are private companies without a ticker; `(e/daily-filings "2026-11-25" :form "D")` lists the notices of a day.
+
+**DEF 14A — Executive Pay (proxy statements since 2007):**
+
+```clojure
+(e/exec-comp (e/filing "AAPL" :form "DEF 14A"))
+;=> |     :name |               :position | :year | :salary | :stock-awards | :non-equity-incentive |  :other |   :total | :adds-up? | ...
+;   |  Tim Cook | Chief Executive Officer |  2025 | 3000000 |      57535293 |              12000000 | 1759518 | 74294811 |      true |
+;   |  Tim Cook | Chief Executive Officer |  2024 | 3000000 |      58088946 |              12000000 | 1520856 | 74609802 |      true | ...
+```
+
+One row per executive and fiscal year of the Summary Compensation Table, with the columns `:name :position :year :salary :bonus :stock-awards :option-awards :non-equity-incentive :pension-change :other :total :adds-up?`. `e/exec-comp` takes any filing, so it also reads a 10-K that has the table in its Item 11; `e/obj` of a proxy statement gives the same dataset under `:executive-compensation`. The table is plain HTML and every company lays it out in its own way, so each row says in `:adds-up?` whether its parts sum to the total. In 355 random proxy statements of 2008 to 2026 it was found in 286 of the 290 that mention one, and 98% of the 2,894 rows add up (the same on the half that was not looked at while writing the parser; most of the others are slips in the filings). For the 76 of them that tag the pay of the chief executive in XBRL (since 2023), the total of the table is that of the tag in 74, and the other two tag another number than their table shows. Tables set in plain text are not read.
+
 ### Bulk Downloads
 
 ```clojure
@@ -663,11 +720,12 @@ Part of the gain comes from first-reported values: Compustat keeps what the fisc
 | `edgar.company` | Ticker↔CIK resolution, entity search, shaped metadata |
 | `edgar.filings` | Filing index queries, pagination for large filers, amendment handling, daily and quarterly master indexes, EFTS full-text search |
 | `edgar.filing` | Individual filing content, accession number lookup, filing index, save to disk, `filing-obj` multimethod, exhibit API |
+| `edgar.funds` | Mutual funds and ETFs: ticker → series, filings of one fund (`e/fund`, `e/fund-filings`) |
 | `edgar.download` | Bulk downloader — single company and batch, structured result envelopes |
 | `edgar.xbrl` | XBRL company-facts → `tech.ml.dataset` with labels; concept discovery; cross-sectional frames |
 | `edgar.financials` | Income statement, balance sheet, cash flow; four views; line-item resolution; imputation; industry routing; quarterly/LTM; `:as-of` |
 | `edgar.reclass` | Reclassification rule engine — EDN rulesets approximating Compustat item definitions (`:view :compustat`) |
-| `edgar.ratios` | Financial ratios per fiscal year from the three statements (`e/ratios`) |
+| `edgar.ratios` | Financial ratios per fiscal year or over the last twelve months, from the three statements (`e/ratios`) |
 | `edgar.validation` | Match-rate harness against benchmark datasets (Compustat extracts, hand-collected figures) |
 | `edgar.fsds` | SEC Financial Statement Data Sets (DERA quarterly dumps) — download, load as datasets, placement/extension queries, the `e/enable-fsds!` cache |
 | `edgar.extract` | Item-section extraction (10-K, 10-Q, 8-K; HTML and plain text); batch mode |
@@ -677,6 +735,9 @@ Part of the gain comes from first-reported values: Compustat keeps what the fisc
 | `edgar.forms.ownership` | Forms 3/4/5 parser (beneficial ownership: initial holdings, insider trades, annual statements; includes `/A` amendments) |
 | `edgar.forms.form13f` | 13F-HR parser (institutional holdings, XML era 2013 Q2+) |
 | `edgar.forms.schedule13` | Schedule 13D/13G parser (>5% beneficial ownership, XML era Dec 2024+) |
+| `edgar.forms.nport` | NPORT-P parser (portfolio of a mutual fund or ETF) |
+| `edgar.forms.formd` | Form D parser (private placements, since 2009) |
+| `edgar.forms.def14a` | Executive pay from proxy statements (`e/exec-comp`) |
 | `edgar.forms.xml` | Shared XML helpers for the form parsers (namespace-prefix-tolerant tag matching; external entities disabled) |
 | `edgar.pages` | Internal: printed page numbers and page references of filings, for `e/items` — not a public API |
 | `edgar.references` | Internal: items whose text is in another document or place of the filing, and the MD&A there, for `e/items` — not a public API |
@@ -712,10 +773,10 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (425 tests, 2830 assertions, no network)
+# Run offline unit tests (443 tests, 2920 assertions, no network)
 clj -M:test
 
-# Run live integration tests (45 tests, 248 assertions; manual only, requires network)
+# Run live integration tests (49 tests, 284 assertions; manual only, requires network)
 clj -M:test-integration
 ```
 

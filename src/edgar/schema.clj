@@ -79,6 +79,20 @@
    [:limit {:optional true} [:maybe NonNegInt]]
    [:include-amends? {:optional true} :boolean]])
 
+(def FundArgs
+  "e/fund: a ticker, a series id (S000002839) or a class id (C000007773)."
+  [:map {:closed true}
+   [:fund NonBlankString]])
+
+(def FundFilingsArgs
+  [:map {:closed true}
+   [:fund NonBlankString]
+   [:form {:optional true} [:maybe FormType]]
+   [:start-date {:optional true} [:maybe ISODate]]
+   [:end-date {:optional true} [:maybe ISODate]]
+   [:limit {:optional true} [:maybe NonNegInt]]
+   [:include-amends? {:optional true} :boolean]])
+
 (def FilingArgs
   [:map {:closed true}
    [:ticker-or-cik TickerOrCIK]
@@ -133,6 +147,7 @@
   "e/ratios."
   [:map {:closed true}
    [:ticker-or-cik TickerOrCIK]
+   [:form [:enum {:error/message "must be \"10-K\" or \"10-Q\""} "10-K" "10-Q"]]
    [:shape ShapeKw]
    [:as-of {:optional true} [:maybe ISODate]]
    [:industry {:optional true} [:maybe IndustryKw]]])

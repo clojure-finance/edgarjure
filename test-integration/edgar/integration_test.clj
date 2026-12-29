@@ -632,3 +632,47 @@
       (is (< 50000 (count (:text (items "1A")))))
       (is (= "None." (:text (items "1B"))))
       (is (str/starts-with? (:text (items "2")) "We have approximately")))))
+
+(deftest fund-live-test
+  (testing "a fund by ticker, and its latest portfolio"
+    (is (= {:cik "0000036405" :series-id "S000002839" :class-id "C000092055" :ticker "VOO"}
+           (dissoc (e/fund "VOO") :classes)))
+    (is (some #{"VFINX"} (map :ticker (:classes (e/fund "S000002839")))))
+    (is (nil? (e/fund "AAPL")))
+    (let [fs (e/fund-filings "VOO" :form "NPORT-P" :start-date "2024-01-01")
+          {:keys [series net-assets holdings monthly-returns total-value]} (e/obj (first fs))]
+      (is (<= 8 (count fs)))
+      (is (every? #(= "NPORT-P" (:form %)) fs))
+      (is (= "S000002839" (:id series)))
+      (is (< 450 (ds/row-count holdings) 600))
+      (is (< 0.95 (/ total-value net-assets) 1.05))
+      (is (some #{"US0378331005"} (ds/column holdings :isin)) "Apple")
+      (is (= 3 (count (:returns (first monthly-returns)))))))
+  (testing "a unit trust is a company to the SEC"
+    (is (nil? (e/fund "SPY")))
+    (is (seq (e/filings "SPY" :form "NPORT-P" :limit 1)))))
+
+(deftest form-d-live-test
+  (let [r (e/obj (e/filing-by-accession "0002163917-26-000002"))]
+    (is (= ["D" "0002163917" ["0002163908"] 400000000 "Private Equity Fund"]
+           ((juxt :form (comp :cik :issuer) #(mapv :cik (:co-issuers %)) :total-offering :fund-type) r)))))
+
+(deftest exec-comp-live-test
+  (testing "current proxy statements in different layouts"
+    (doseq [ticker ["AAPL" "MSFT" "KO" "JPM" "DAL"]]
+      (let [d (e/exec-comp (e/filing ticker :form "DEF 14A"))
+            rs (some-> d (ds/rows {:nil-missing? true}))]
+        (is (<= 9 (count rs)) ticker)
+        (is (every? :name rs) ticker)
+        (is (<= 5 (count (distinct (map :name rs)))) ticker)
+        (is (<= 0.9 (/ (count (filter :adds-up? rs)) (double (max 1 (count rs))))) ticker)))))
+
+(deftest ltm-ratios-live-test
+  (let [value (fn [d] (into {} (map (juxt (juxt :end :ratio) :val)) (ds/rows d)))
+        years (value (e/ratios "MSFT"))
+        quarters (value (e/ratios "MSFT" :form "10-Q"))
+        ends #(count (distinct (map first (keys %))))]
+    (testing "about four periods per year, the fiscal year ends unchanged"
+      (is (< (* 3 (ends years)) (ends quarters)))
+      (is (every? (fn [[k v]] (= v (quarters k))) years)))
+    (is (< 0.6 (quarters ["2024-12-31" "Gross Margin"]) 0.75))))

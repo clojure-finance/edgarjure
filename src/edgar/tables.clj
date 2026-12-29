@@ -129,7 +129,7 @@
                (cond-> added
                  (> rows 1) (into (map (fn [p] [p (dec rows)])) (range col end))))))))
 
-(defn- layout-rows
+(defn layout-rows
   "Lay the tr nodes of one table out on a common grid (see layout-row).
    Returns one {:cells :spans :metas} map per tr, in order."
   [trs]
@@ -175,7 +175,7 @@
   (boolean (or (re-matches #"(?:US\$|[$€£¥])?\(?[-−]?\.?\d[\d.,]*\)?" s)
                (dash-placeholder? s))))
 
-(defn- merge-fragments
+(defn merge-fragments
   "Glue currency/parenthesis prefixes onto the number that follows them and
    \")\"/\"%\" suffixes onto the number before them. Merged text sits at the
    number's grid position; the fragment's own position becomes blank."
@@ -200,7 +200,7 @@
 ;;; Numeric type inference
 ;;; ---------------------------------------------------------------------------
 
-(defn- parse-number
+(defn parse-number
   "Try to parse a cell string as a number.
    Handles: commas, parentheses for negatives, leading $ (and other currency
    symbols), trailing %, the Unicode minus sign, and spaces as thousands
@@ -611,7 +611,7 @@
 
 (defn- tr-node? [n] (and (map? n) (= :tr (:tag n))))
 
-(defn- direct-rows
+(defn direct-rows
   "Return only the <tr> nodes that are direct children of a <table> node,
    or direct children of its <thead>/<tbody>/<tfoot> sections.
    Does not recurse into nested tables, preventing double-counting."

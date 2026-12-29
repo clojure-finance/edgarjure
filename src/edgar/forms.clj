@@ -17,7 +17,15 @@
      \"SCHEDULE 13D\" \"SCHEDULE 13D/A\" \"SCHEDULE 13G\" \"SCHEDULE 13G/A\"
                — beneficial ownership >5% (edgar.forms.schedule13; XML era,
                  filed Dec 2024 onward — legacy SC 13D/G fall through to the
-                 default raw-HTML result)"
+                 default raw-HTML result)
+     \"NPORT-P\" \"NPORT-P/A\" — portfolio of a mutual fund or ETF
+                 (edgar.forms.nport)
+     \"D\" \"D/A\"   — notice of a private placement (edgar.forms.formd)
+     \"DEF 14A\" \"DEFR14A\" — proxy statement: executive pay
+                 (edgar.forms.def14a)"
   (:require [edgar.forms.ownership]
             [edgar.forms.form13f]
-            [edgar.forms.schedule13]))
+            [edgar.forms.schedule13]
+            [edgar.forms.nport]
+            [edgar.forms.formd]
+            [edgar.forms.def14a]))

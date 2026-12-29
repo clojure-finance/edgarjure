@@ -90,7 +90,8 @@
                 (distinct (map str (ds/column (e/ratios "X" :as-of "2023-12-31" :industry :standard)
                                               :end))))))
        (testing "an unknown option throws"
-         (is (thrown? clojure.lang.ExceptionInfo (e/ratios "X" :form "10-Q"))))
+         (is (thrown? clojure.lang.ExceptionInfo (e/ratios "X" :form "8-K")))
+         (is (thrown? clojure.lang.ExceptionInfo (e/ratios "X" :view :normalized))))
        (testing "the definitions name every ratio once"
          (let [{:keys [ratios derived averaged]} (e/ratio-definitions)]
            (is (apply distinct? (map :ratio ratios)))
@@ -111,3 +112,53 @@
       (is (not (rs "ROE")) "negative equity")
       (is (not (rs "Debt to Equity")))
       (is (rs "Debt to Assets")))))
+
+(defn- value [rows end ratio]
+  (:val (first (filter #(and (= end (:end %)) (= ratio (:ratio %))) rows))))
+
+(deftest last-twelve-months-test
+  (let [ten-q (fn [concept start end val filed] (assoc (fact concept start end val filed) :form "10-Q"))
+        ;; 2023 by quarter and the first quarter of 2024
+        quarters (concat
+                  (for [[start end val filed] [["2023-01-01" "2023-03-31" 200.0 "2023-05-01"]
+                                               ["2023-01-01" "2023-06-30" 450.0 "2023-08-01"]
+                                               ["2023-01-01" "2023-09-30" 740.0 "2023-11-01"]
+                                               ["2024-01-01" "2024-03-31" 300.0 "2024-05-01"]]]
+                    (ten-q "Revenues" start end val filed))
+                  (for [[start end val filed] [["2023-01-01" "2023-03-31" 20.0 "2023-05-01"]
+                                               ["2023-01-01" "2023-06-30" 50.0 "2023-08-01"]
+                                               ["2023-01-01" "2023-09-30" 80.0 "2023-11-01"]
+                                               ["2024-01-01" "2024-03-31" 45.0 "2024-05-01"]]]
+                    (ten-q "NetIncomeLoss" start end val filed))
+                  [(ten-q "Assets" nil "2023-03-31" 1000.0 "2023-05-01")
+                   (ten-q "Assets" nil "2024-03-31" 1200.0 "2024-05-01")])]
+    (with-redefs [company/company-cik (fn [t] t)
+                  xbrl/get-facts-dataset (fn [_ & _] (ds/->dataset (vec (concat facts quarters))))]
+      (let [years (ds/rows (e/ratios "X" :industry :standard))
+            rows (ds/rows (e/ratios "X" :form "10-Q" :industry :standard))
+            close? (fn [a b] (and b (< (abs (- (double a) (double b))) 1e-9)))]
+        (testing "a quarter end sums the last four quarters: 1000 - 200 + 300 of revenue"
+          (is (close? (/ (+ 90.0 -20.0 45.0) 1100.0) (value rows "2024-03-31" "Net Margin"))
+              "with the restated net income of 2023, the latest version"))
+        (testing "the average of the quarter end and the one a year before"
+          (is (close? (/ 1100.0 1100.0) (value rows "2024-03-31" "Asset Turnover"))))
+        (testing "no twelve months, no ratio"
+          (is (nil? (value rows "2023-03-31" "Net Margin"))))
+        (testing "the fiscal year ends are those of the 10-K, first-reported"
+          (is (close? 0.12 (value rows "2023-12-31" "Net Margin")))
+          (is (every? (set rows) years)))
+        (is (= ["2024-03-31" "2023-12-31"] (take 2 (distinct (map :end rows)))) "newest first")))))
+
+(deftest opening-balance-test
+  (testing "a single item tagged on a day that is no period end does not hide the balance sheet"
+    (with-redefs [company/company-cik (fn [t] t)
+                  xbrl/get-facts-dataset
+                  (fn [_ & _]
+                    (ds/->dataset
+                     (concat facts
+                             ;; the opening equity after a change of accounting rules
+                             [(fact "StockholdersEquity" nil "2023-01-01" 390.0 "2024-02-15")
+                              (fact "Goodwill" nil "2022-12-30" 5.0 "2024-02-15")])))]
+      (let [rows (ds/rows (ratios/ratios "X" :industry :standard))]
+        (is (< (abs (- 0.24 (value rows "2023-12-31" "ROE"))) 1e-9))
+        (is (< (abs (- 0.12 (value rows "2023-12-31" "ROA"))) 1e-9))))))

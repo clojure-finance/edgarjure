@@ -19,6 +19,10 @@
     edgar.forms.ownership-test
     edgar.forms.form13f-test
     edgar.forms.schedule13-test
+    edgar.forms.nport-test
+    edgar.forms.formd-test
+    edgar.forms.def14a-test
+    edgar.funds-test
     edgar.forms.xml-test
     edgar.xbrl-test
     edgar.schema-test

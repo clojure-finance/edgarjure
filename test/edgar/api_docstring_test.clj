@@ -118,9 +118,10 @@
 ;;; ---------------------------------------------------------------------------
 
 (deftest obj-form-parsers-loaded-test
-  (testing "requiring edgar.api registers the Forms 3/4/5, 13F and Schedule 13D/G parsers"
+  (testing "requiring edgar.api registers every built-in form parser"
     (let [registered (set (keys (methods filing/filing-obj)))]
-      (is (every? registered ["3" "4" "5" "4/A" "13F-HR" "SCHEDULE 13D" "SCHEDULE 13G"])
+      (is (every? registered ["3" "4" "5" "4/A" "13F-HR" "SCHEDULE 13D" "SCHEDULE 13G"
+                              "NPORT-P" "NPORT-P/A" "D" "D/A" "DEF 14A"])
           (str "registered: " (sort (remove keyword? registered)))))))
 
 ;;; ---------------------------------------------------------------------------
@@ -173,7 +174,8 @@
   (testing "filing-content functions reject maps without :cik/:accessionNumber"
     (doseq [[fn-name f] [["e/html" e/html] ["e/text" e/text] ["e/items" e/items]
                          ["e/obj" e/obj] ["e/filing-index" e/filing-index]
-                         ["e/exhibits" e/exhibits] ["e/xbrl-docs" e/xbrl-docs]]]
+                         ["e/exhibits" e/exhibits] ["e/xbrl-docs" e/xbrl-docs]
+                         ["e/exec-comp" e/exec-comp]]]
       (let [ex (try (f {:form "10-K"}) nil (catch clojure.lang.ExceptionInfo ex ex))]
         (is (= ::schema/invalid-args (:type (ex-data ex))) fn-name))))
   (testing "index functions validate dates and quarters"
@@ -209,6 +211,7 @@
                "search-filings" #(e/search-filings "climate" :zzz 1)
                "daily-filings" #(e/daily-filings "2026-03-10" :zzz 1)
                "quarterly-index" #(e/quarterly-index 2025 4 :zzz 1)
+               "fund-filings" #(e/fund-filings "VOO" :zzz 1)
                "items" #(e/items f :zzz 1)
                "item" #(e/item f "7" :zzz 1)
                "tables" #(e/tables f :zzz 1)
@@ -232,11 +235,11 @@
           (is (= ::schema/invalid-args (:type (ex-data ex))) fn-name)
           (is (= {:zzz ["disallowed key"]} (:errors (ex-data ex))) fn-name))))
     (testing "every function of edgar.api that takes options is in the list above"
-      (is (= 29 (->> (ns-publics 'edgar.api)
+      (is (= 30 (->> (ns-publics 'edgar.api)
                      vals
                      (filter #(some (fn [args] (some #{'&} args)) (:arglists (meta %))))
                      count))
-          "25 functions and 4 aliases: a new one needs a closed schema and a line above"))
+          "26 functions and 4 aliases: a new one needs a closed schema and a line above"))
     (testing "a misspelled option gets a suggestion"
       (is (= {:asof ["should be spelled :as-of"]}
              (:errors (ex-data (error #(e/income "AAPL" :asof "2015-01-01"))))))
