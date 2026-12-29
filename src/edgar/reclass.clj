@@ -1,12 +1,11 @@
 (ns edgar.reclass
   "Reclassification rule engine.
 
-   Approximates commercial-database item constructions (currently
-   Compustat) by reclassifying standardized line items: stripping D&A out of
-   COGS, folding R&D into SG&A, adding special-item charges back to
-   operating income, netting excise taxes from revenue, etc. The rules are
-   an independent empirical approximation computed from public SEC filings
-   only.
+   Puts the statements of different filers on one footing by reclassifying
+   standardized line items: stripping D&A out of the cost of revenue, folding
+   R&D into SG&A, adding special-item charges back to operating income,
+   netting excise taxes from revenue, etc. The values are computed only from
+   public SEC filings.
 
    Rules are data, loaded from EDN under resources/edgar/reclass/ and applied
    per [unit start end] period group on top of the :standardized row set.
@@ -14,9 +13,6 @@
    them) and carry provenance:
      :method       :reclassified
      :rule         the rule :id that produced the row
-     :match-rate   how often this rule's value was within 1% of Compustat's
-                   on a sample of companies (the rule's :match-rate :rate;
-                   nil for a rule that was not measured)
      :derived-from labels of the operand line items actually used
    They keep the period fields (:unit :start :end :form) of their operands;
    per-fact metadata that no longer describes the row (:concept :label
@@ -24,21 +20,11 @@
    latest :filed among the operands used.
 
    Rule format:
-     {:id      :cogs-ex-da           ; unique keyword
-      :target  \"COGS (Compustat)\"  ; emitted line-item label
-      :formula [:- \"Cost of Revenue\" \"DP (Compustat)\"]
-      :guards  [[:lt \"DP (Compustat)\" \"Cost of Revenue\"]]
-      :match-rate {:rate 0.5 :n 3431} ; measured, see below
-      :compustat \"COGS\"            ; documentation only
+     {:id      :cost-of-revenue-ex-da                ; unique keyword
+      :target  \"Cost of Revenue (Reclassified)\"  ; emitted line-item label
+      :formula [:- \"Cost of Revenue\" \"D&A (Reclassified)\"]
+      :guards  [[:lt \"D&A (Reclassified)\" \"Cost of Revenue\"]]
       :notes   \"...\"}              ; documentation only
-
-   :match-rate is a measurement, not a setting: of the :n company-years of
-   the sample in which the rule gave the value and Compustat has one, the
-   share :rate within 1%. The ruleset's :validation describes the sample and
-   has, per target, the share of all company-years with a Compustat value
-   that some rule got right (:rate), their number (:n) and how many of them
-   had no value from any rule (:no-value). The rates differ widely between
-   rules, so look at them before relying on an item.
 
    Formula operators:
      [:= a]          - copy operand a
@@ -97,15 +83,15 @@
                  " but is loaded as the " expected-statement " ruleset"))
     rs))
 
-(def compustat-income-ruleset
-  "Compustat reclassification ruleset for the income statement.
-   Source: resources/edgar/reclass/compustat-income.edn"
-  (load-ruleset-file "edgar/reclass/compustat-income.edn" :income))
+(def income-ruleset
+  "Reclassification ruleset for the income statement.
+   Source: resources/edgar/reclass/income.edn"
+  (load-ruleset-file "edgar/reclass/income.edn" :income))
 
-(def compustat-balance-ruleset
-  "Compustat reclassification ruleset for the balance sheet.
-   Source: resources/edgar/reclass/compustat-balance.edn"
-  (load-ruleset-file "edgar/reclass/compustat-balance.edn" :balance))
+(def balance-ruleset
+  "Reclassification ruleset for the balance sheet.
+   Source: resources/edgar/reclass/balance.edn"
+  (load-ruleset-file "edgar/reclass/balance.edn" :balance))
 
 (defn ruleset-for
   "Return the active reclassification ruleset for a statement, for inspection.
@@ -113,8 +99,8 @@
    Returns the full EDN ruleset map, or nil when the statement has no rules."
   [statement]
   (case statement
-    :income compustat-income-ruleset
-    :balance compustat-balance-ruleset
+    :income income-ruleset
+    :balance balance-ruleset
     nil))
 
 ;;; ---------------------------------------------------------------------------
@@ -257,9 +243,9 @@
       (remove ::aux acc)
       (let [;; rules apply SEQUENTIALLY within a pass: each emitted row is
             ;; visible to later rules immediately, so e.g. :special-items
-            ;; lands before :oiadp reads its [:opt ...] operand
+            ;; lands before :operating-income reads its [:opt ...] operand
             [acc' _ emitted?]
-            (reduce (fn [[rows by-li emitted?] {:keys [id target formula guards match-rate]}]
+            (reduce (fn [[rows by-li emitted?] {:keys [id target formula guards]}]
                       (if (contains? by-li target)
                         [rows by-li emitted?]
                         (if-let [{:keys [val used]}
@@ -270,7 +256,6 @@
                                                :val val
                                                :method :reclassified
                                                :rule id
-                                               :match-rate (:rate match-rate)
                                                :derived-from (vec used)))]
                             [(conj rows row) (assoc by-li target row) true])
                           [rows by-li emitted?])))
@@ -301,7 +286,7 @@
       ;; later-wins semantics, so a statement row shadows a same-labeled aux
       ;; row (aux only fills gaps — e.g. custom :concepts chains that put a
       ;; "D&A" line on the income statement must win over the cash-flow aux
-      ;; "D&A"; the built-in REIT chains do too, but :view :compustat does
+      ;; "D&A"; the built-in REIT chains do too, but :view :reclassified does
       ;; not apply the income rules to REITs)
       (->> (concat marked-aux rows)
            (group-by (juxt :unit :start :end))

@@ -14,19 +14,16 @@
                       arithmetic identities (e.g. Gross Profit = Revenue -
                       Cost of Revenue). Derived rows carry :method :derived
                       and :derived-from for auditability.
-     :compustat     - :standardized plus line items reclassified to
-                      approximate Compustat definitions (D&A out of COGS,
-                      R&D folded into XSGA, special items added back to
-                      operating income, ...). Reclassified rows carry
-                      :method :reclassified, :rule, :match-rate (how
-                      often the rule was within 1% of Compustat on a
-                      sample of companies) and :derived-from.
+     :reclassified  - :standardized plus line items reclassified to
+                      one footing for all companies (D&A out of the cost
+                      of revenue, R&D folded into SG&A, special items added
+                      back to operating income, ...). Reclassified rows
+                      carry :method :reclassified, :rule and :derived-from.
                       Rules live in resources/edgar/reclass/ (edgar.reclass);
                       income statement and balance sheet (cash flow has no
                       rules). 10-K statements under this view keep each
                       value as FIRST reported - by the fiscal year's own
-                      10-K - instead of the latest restatement, matching
-                      how Compustat's annual items behave empirically. With
+                      10-K - instead of the latest restatement. With
                       the FSDS cache enabled (edgar.fsds/enable-cache!),
                       10-K income periods gain statement-placement guards
                       and extension-tag operands.
@@ -51,7 +48,7 @@
    alongside the fiscal-year figures. Long output keeps every window and
    carries a :duration-months column (3/6/9/12, nil for irregular windows)
    so callers can select (= 12 :duration-months); :shape :wide keeps only the
-   annual (non-quarterly) windows. Under :view :compustat only the annual
+   annual (non-quarterly) windows. Under :view :reclassified only the annual
    (and irregular) windows are reclassified: the quarterly-footnote windows
    lack most rule operands (cash-flow D&A, special items), so a reclassified
    row there would be a relabeled as-reported value.
@@ -60,10 +57,10 @@
      Pass :as-of \"YYYY-MM-DD\" to any public function to restrict to filings
      where :filed <= as-of-date. Amendments count: :form \"10-K\" also reads the
      facts of 10-K/As, and \"10-Q\" those of 10-Q/As (not the 10-K statements
-     under :view :compustat). So do the reports on a transition period (10-KT,
+     under :view :reclassified). So do the reports on a transition period (10-KT,
      10-QT) of a company that changed the end of its fiscal year. Without :as-of the latest restated value is
      returned (always-latest behaviour) - except for 10-K statements under
-     :view :compustat, which return the first-reported value (with :as-of,
+     :view :reclassified, which return the first-reported value (with :as-of,
      the first-reported value filed on or before the date).
 
    Quarterly and LTM derivation (10-Q only, flow variables only):
@@ -87,7 +84,7 @@
      (\"USD/shares\") — are never differenced or summed: their :val-q is the
      directly reported 3-month value when one exists (else nil) and their
      :val-ltm is always nil.
-     Under :view :compustat the 10-K rows feeding Q4 = FY - 9M are built
+     Under :view :reclassified the 10-K rows feeding Q4 = FY - 9M are built
      WITHOUT the FSDS operands even when the FSDS cache is enabled: 10-Q
      periods never receive FSDS operands, and mixing the two rule regimes
      would push a full year's reclassification effect into the derived Q4.
@@ -375,15 +372,12 @@
    tuple and drop those of 10-K/As; rows of every other form pass through
    untouched. A 10-KT counts as a 10-K, a 10-KT/A as a 10-K/A.
 
-   :view :compustat uses this instead of the always-latest dedup for 10-K
-   statements: empirically, Compustat's annual values are the ones the
-   fiscal year's own 10-K reported, not the restated comparatives of later
+   :view :reclassified uses this instead of the always-latest dedup for 10-K
+   statements: its annual values are the ones the fiscal year's own 10-K
+   reported, not the restated comparatives of later
    10-Ks (re-presentations for discontinued operations, accounting changes,
-   segment reclassifications). On the 21-firm validation sample keeping the
-   first-reported value lifts every income item by 2-6 points within 1% and
-   the equity items to 100% for the financials. The amendments are left out
-   because those rates were measured without them (in one case, AAPL FY2009,
-   Compustat has the values of the 10-K/A)."
+   segment reclassifications). An amendment is not that first report and is
+   left out."
   [facts-ds]
   (let [rows (remove #(#{"10-K/A" "10-KT/A"} (:form %)) (ds/rows facts-ds {:nil-missing? true}))
         {tenk true other false} (group-by #(util/annual-report? (:form %)) rows)
@@ -487,8 +481,8 @@
         includes sales taxes);
      3. nil when the result is still less than gross profit: no value is better
         than one that cannot be right (:standardized then derives it).
-   Measured against Compustat, cut-offs from 50% to 80% replace no correct value;
-   above that, totals with a few percent of other income (Chevron) do."
+   A cut-off above 80% would take totals with a few percent of other income
+   (Chevron) for the revenue."
   [candidates evidence]
   (let [pick (first candidates)
         up-to-date? #(not (neg? (compare (str (:filed %)) (str (:filed pick)))))
@@ -694,8 +688,8 @@
    {:target "Pre-Tax Income" :formula [:+ "Net Income" "Income Tax Expense"]}
    {:target "Net Income" :formula [:- "Pre-Tax Income" "Income Tax Expense"]}
    ;; Banks (operands only exist on bank chains). Gross revenue — interest
-   ;; income plus noninterest income — is how Compustat constructs REVT for
-   ;; banks; no single XBRL tag carries it.
+   ;; income plus noninterest income — is the total that corresponds to
+   ;; the revenue of other companies; no single XBRL tag carries it.
    {:target "Total Gross Revenue" :formula [:+ "Interest Income" "Noninterest Income"]}])
 
 (def balance-sheet-identities
@@ -736,9 +730,9 @@
    {:target "Non-Current Assets" :formula [:- "Total Assets" "Current Assets"]}
    {:target "Non-Current Liabilities" :formula [:- "Total Liabilities" "Current Liabilities"]}
    {:target "Working Capital" :formula [:- "Current Assets" "Current Liabilities"]}
-   ;; Compustat DLC = DD1 + NP is a sum, not a fallback (holds at 100%
-   ;; empirically); when no combined DebtCurrent tag exists, build Current
-   ;; Debt from the components, falling back to whichever one is tagged
+   ;; a sum, not a fallback: when no combined DebtCurrent tag exists, build
+   ;; Current Debt from the components, falling back to whichever one is
+   ;; tagged
    {:target "Current Debt" :formula [:+ "Current Portion of Long-Term Debt" "Short-Term Borrowings"]}
    {:target "Current Debt" :formula [:= "Current Portion of Long-Term Debt"]}
    {:target "Current Debt" :formula [:= "Short-Term Borrowings"]}])
@@ -1019,7 +1013,7 @@
   "Leading columns of long-format statement output; any other columns (the
    remaining companyfacts fields) follow alphabetically."
   [:line-item :start :end :val :val-q :val-ltm :duration-months :unit
-   :method :rule :match-rate :derived-from :concept :form :filed])
+   :method :rule :derived-from :concept :form :filed])
 
 (defn- order-long-columns [d]
   (let [present (set (ds/column-names d))
@@ -1029,7 +1023,7 @@
 (defn- normalized-statement
   "Build a normalized long-format statement dataset (:view :normalized), or
    the standardized variant when identities is non-nil (:view :standardized),
-   or the reclassified variant when reclass is also non-nil (:view :compustat).
+   or the reclassified variant when reclass is also non-nil (:view :reclassified).
 
    Steps:
      1. Resolve fallback chains -> collect ALL present candidates per line item
@@ -1214,25 +1208,25 @@
                      default-chains))
         ;; the income reclassification rules were fitted on :standard chains;
         ;; bank/insurance/REIT chains lack most of their operand labels, so
-        ;; :view :compustat on those industries equals :standardized rather
-        ;; than emitting a Compustat-branded view the rules cannot support
+        ;; :view :reclassified on those industries equals :standardized rather
+        ;; than emitting reclassified items the rules cannot support
         reclass? (or (not= statement-key :income)
                      (nil? resolved-industry)
                      (= :standard resolved-industry))
-        first-reported? (and (= view :compustat) (= form "10-K"))
+        first-reported? (and (= view :reclassified) (= form "10-K"))
         facts (cond-> (or facts (xbrl/get-facts-dataset cik :sort nil))
                 first-reported? first-reported-10k-facts)
         ;; only the statement's own chains: the rules' operands (aux-fn) are
         ;; looked up by concept and need every tag
         chain-facts (cond-> facts
                       first-reported? (first-reported-line-items chains))
-        identities (when (#{:standardized :compustat} view)
+        identities (when (#{:standardized :reclassified} view)
                      (statement-identities statement-key))
-        ruleset (when (and (= view :compustat) reclass?)
+        ruleset (when (and (= view :reclassified) reclass?)
                   (reclass/ruleset-for statement-key))
         result (case view
                  :as-reported (as-reported-statement facts chains form duration-type as-of)
-                 (:normalized :standardized :compustat)
+                 (:normalized :standardized :reclassified)
                  (normalized-statement chain-facts chains form duration-type as-of
                                        identities
                                        (when ruleset
@@ -1240,7 +1234,7 @@
                                           :aux-fn (reclass-aux-fn facts as-of ruleset)
                                           :fsds-aux-fn (fsds-aux-fn cik ruleset)}))
                  (throw (ex-info (str "Unknown :view " view " (expected :as-reported"
-                                      " :normalized :standardized :compustat)")
+                                      " :normalized :standardized :reclassified)")
                                  {:view view})))]
     (record-unmapped! cik facts chains form)
     (if (= shape :wide)
@@ -1258,28 +1252,30 @@
      :concepts - override the fallback chains (disables industry routing)
      :shape    - :long (default) or :wide
      :view     - :normalized (default) | :as-reported | :standardized
-                 | :compustat
+                 | :reclassified
                  :as-reported skips dedup and label mapping entirely;
                  :standardized additionally imputes missing line items from
                  arithmetic identities (rows carry :method :derived);
-                 :compustat additionally adds line items reclassified to
-                 approximate Compustat definitions - \"COGS (Compustat)\"
-                 (D&A stripped), \"XSGA (Compustat)\" (R&D folded in),
-                 \"OIADP (Compustat)\", \"OIBDP (Compustat)\", \"XOPR
-                 (Compustat)\", \"DP (Compustat)\", \"Special Items
-                 (Compustat)\", \"Gross Profit (Compustat)\", \"Revenue
-                 (Compustat)\", and \"XRD (Compustat)\" (the reported R&D
+                 :reclassified additionally adds line items reclassified to
+                 one footing for all companies -
+                 \"Cost of Revenue (Reclassified)\" (D&A stripped),
+                 \"SG&A (Reclassified)\" (R&D folded in),
+                 \"Operating Income (Reclassified)\",
+                 \"Operating Income before D&A (Reclassified)\",
+                 \"Operating Costs before D&A (Reclassified)\",
+                 \"D&A (Reclassified)\", \"Special Items (Reclassified)\",
+                 \"Gross Profit (Reclassified)\", \"Revenue (Reclassified)\"
+                 and \"R&D Expense (Reclassified)\" (the reported R&D
                  line; only the variant built from extension tags such as
                  AMZN's technology-and-content expense needs the FSDS cache)
                  - alongside the originals (rows carry
-                 :method :reclassified, :rule, :match-rate and
-                 :derived-from; see edgar.reclass and
-                 resources/edgar/reclass/)
+                 :method :reclassified, :rule and :derived-from;
+                 see edgar.reclass and resources/edgar/reclass/)
      :industry - :standard | :bank | :insurance | :reit. When omitted, auto-detected
                  from the company's SIC code (banks, insurers and REITs get
-                 industry-specific chains). The :compustat reclassification
+                 industry-specific chains). The reclassification
                  rules were fitted on :standard chains and only apply there;
-                 for :bank/:insurance/:reit, :view :compustat equals
+                 for :bank/:insurance/:reit, :view :reclassified equals
                  :standardized with first-reported 10-K values
      :as-of    - ISO date string \"YYYY-MM-DD\" (default nil).
                  When set, excludes filings where :filed > as-of-date,
@@ -1312,12 +1308,11 @@
      :concepts - override balance-sheet-concepts
      :shape    - :long (default) or :wide
      :view     - :normalized (default) | :as-reported | :standardized
-                 | :compustat
+                 | :reclassified
                  (:standardized imputes e.g. Total Liabilities, Total Equity
                  = SE + NCI, and a derived-only \"Working Capital\" item;
-                 :compustat adds reclassified items approximating Compustat
-                 constructions - see resources/edgar/reclass/
-                 compustat-balance.edn)
+                 :reclassified adds reclassified items, such as debt including
+                 lease liabilities - see resources/edgar/reclass/balance.edn)
      :as-of    - ISO date string \"YYYY-MM-DD\" (default nil).
                  When set, excludes filings where :filed > as-of-date,
                  giving point-in-time / look-ahead-safe results."
@@ -1332,10 +1327,10 @@
      :concepts - override cash-flow-concepts
      :shape    - :long (default) or :wide
      :view     - :normalized (default) | :as-reported | :standardized
-                 | :compustat
+                 | :reclassified
                  (:standardized adds a derived \"Free Cash Flow\" line item
                  and imputes \"D&A\" for filers tagging depreciation and
-                 intangible amortization separately; :compustat has no
+                 intangible amortization separately; :reclassified has no
                  cash flow reclassification rules and differs from
                  :standardized only in keeping first-reported 10-K values)
      :as-of    - ISO date string \"YYYY-MM-DD\" (default nil).
@@ -1364,7 +1359,7 @@
      :form     - \"10-K\" (default) or \"10-Q\"
      :shape    - :long (default) or :wide
      :view     - :normalized (default) | :as-reported | :standardized
-                 | :compustat (reclassified line items on the income statement
+                 | :reclassified (reclassified line items on the income statement
                  and balance sheet; first-reported 10-K values on all three
                  statements)
      :industry - :standard | :bank | :insurance | :reit (income statement only;

@@ -2,11 +2,12 @@
   "Financial ratios per fiscal year, or per quarter over the last twelve
    months, computed from the three statements of edgar.financials.
 
-   The statements are those of :view :compustat, so every ratio uses the
+   The statements are those of :view :reclassified, so every ratio uses the
    values first reported in the year's own 10-K, not later restatements: the
    ratio of a year is what a reader of that 10-K could compute. The quarters
    between are from the 10-Qs, latest version of each value. Debt comes
-   from the rules of that view (\"DLTT (Compustat)\" and \"DLC (Compustat)\"),
+   from the rules of that view (\"Long-Term Debt (Reclassified)\" and
+   \"Current Debt (Reclassified)\"),
    which include lease liabilities.
 
    A ratio is only there when both of its parts are, and its denominator is
@@ -25,8 +26,8 @@
    they are the mean of the balance at the start and at the end of the fiscal
    year, and are missing for a company's first year."
   [["EBITDA" [:+ "Operating Income" "D&A"]]
-   ["Debt" [:+ [:opt "DLTT (Compustat)"] [:opt "DLC (Compustat)"]]]
-   ["Net Debt" [:- "Debt" "CHE (Compustat)"]]
+   ["Debt" [:+ [:opt "Long-Term Debt (Reclassified)"] [:opt "Current Debt (Reclassified)"]]]
+   ["Net Debt" [:- "Debt" "Cash and Short-Term Investments (Reclassified)"]]
    ["Quick Assets" [:- "Current Assets" [:opt "Inventory"]]]])
 
 (def averaged-items
@@ -124,7 +125,7 @@
    the sums over the twelve months up to its quarter end."
   [cik form as-of industry]
   (let [{:keys [income-statement balance-sheet cash-flow]}
-        (financials/get-financials cik :form form :view :compustat :as-of as-of
+        (financials/get-financials cik :form form :view :reclassified :as-of as-of
                                    :industry industry)
         rows #(ds/rows % {:nil-missing? true})
         flow-rows (if (= form "10-Q")
@@ -157,7 +158,7 @@
                  statement (detected from the SIC code when omitted)
 
    The values of a fiscal year are the first-reported ones of its 10-K (:view
-   :compustat), also with :form \"10-Q\", where the quarters between two
+   :reclassified), also with :form \"10-Q\", where the quarters between two
    fiscal year ends come from the 10-Qs, with the latest version of each
    value (use :as-of for what was known on a day). ROE, ROA and Asset
    Turnover divide by the average of the balances at the start and at the end

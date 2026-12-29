@@ -1,0 +1,212 @@
+{:ruleset :reclassified
+ :statement :balance
+ :taxonomy "us-gaap"
+ :version "2026-12-29"
+ :notes "Reclassification rules for the balance sheet. They add up what
+filers tag in parts: debt with its lease liabilities (operating leases too,
+whose tags exist since 2019), receivables with the non-trade ones, cash with
+short-term investments, preferred stock with the part outside equity, retained
+earnings with accumulated other comprehensive income. The original line items
+stay beside the reclassified ones. Known gaps: other equity adjustments in
+retained earnings, short-term borrowings under several tags (a fallback chain
+picks one), and filers with a finance arm that tag their debt by segment (CAT)."
+ :rules
+ [;; --- Retained earnings including accumulated OCI --------------------------
+  {:id :retained-earnings-with-aoci
+   :target "Retained Earnings incl. AOCI (Reclassified)"
+   :formula [:+ "Retained Earnings" [:opt "AOCI"]]
+   :notes "Adds accumulated other comprehensive income to retained earnings. The XBRL
+RetainedEarningsAccumulatedDeficit tag does not include it; AOCI is tagged
+separately. Other equity adjustments (deferred compensation) have no reliable
+tag and are omitted."}
+
+  ;; --- Noncontrolling interest: mezzanine vs equity-section -----------------
+  {:id :nci-redeemable
+   :target "Redeemable Noncontrolling Interest (Reclassified)"
+   :formula [:= "Redeemable Noncontrolling Interest"]
+   :notes "Noncontrolling interest that can be redeemed, which stands between
+liabilities and equity. The placement as temporary equity (since 2009) is the
+classifier; the us-gaap:MinorityInterest equity-section tag must never map
+here."}
+  {:id :nci-nonredeemable
+   :target "Nonredeemable Noncontrolling Interest (Reclassified)"
+   :formula [:= "Noncontrolling Interest"]
+   :notes "Noncontrolling interest within the equity section."}
+  {:id :nci-total-both
+   :target "Total Noncontrolling Interest (Reclassified)"
+   :formula [:+ "Redeemable Noncontrolling Interest (Reclassified)" [:opt "Nonredeemable Noncontrolling Interest (Reclassified)"]]}
+  {:id :nci-total-nonredeemable-only
+   :target "Total Noncontrolling Interest (Reclassified)"
+   :formula [:= "Nonredeemable Noncontrolling Interest (Reclassified)"]}
+
+  ;; --- Debt in current liabilities ------------------------------------------
+  {:id :current-debt-lease-included
+   :target "Current Debt (Reclassified)"
+   :formula [:+ "Current Debt" [:opt "Operating Lease Liability (Current)"]]
+   :guards [[:concept-in "Current Portion of Long-Term Debt"
+             #{"LongTermDebtAndCapitalLeaseObligationsCurrent"}]
+            [:concept-not-in "Current Debt" #{"DebtCurrent"}]]
+   :notes "Component filers whose current-portion concept already includes
+capital leases (LongTermDebtAndCapitalLeaseObligationsCurrent - HON): the
+derived Current Debt = current portion + short-term borrowings already
+contains the leases, so adding the separate current lease tags would
+double-count; only post-ASC-842 operating leases still need adding. The
+:concept-not-in guard keeps this rule off filers with a direct DebtCurrent row
+(which excludes leases and is handled below)."}
+  {:id :current-debt
+   :target "Current Debt (Reclassified)"
+   :formula [:+ "Current Debt" [:opt "Finance Lease Liability (Current)"]
+             [:opt "Capital Lease Obligation (Current)"]
+             [:opt "Operating Lease Liability (Current)"]]
+   :notes "Current debt with the current lease liabilities. us-gaap:DebtCurrent
+excludes finance and capital leases, so the lease tags are added when present -
+BOTH kinds, since transition-era filers (AMZN 2016-2018) carry capital-lease
+and finance-lease obligations simultaneously. Component filers reach here via
+the standardized-view identity Current Debt = Current Portion of Long-Term
+Debt + Short-Term Borrowings (the lease-inclusive combined-tag case is caught
+by :current-debt-lease-included above)."}
+
+  {:id :current-debt-components
+   :target "Current Debt (Reclassified)"
+   :formula [:+ [:opt "Notes Payable (Current)"]
+             [:opt "Convertible Debt (Current)"]
+             [:opt "Finance Lease Liability (Current)"]
+             [:opt "Capital Lease Obligation (Current)"]
+             [:opt "Operating Lease Liability (Current)"]]
+   :guards [[:absent "Current Debt"]]
+   :notes "No current debt line of the usual tags: notes payable, the current
+part of convertible debt and the current lease liabilities. A company without
+borrowings has only the leases here. Never on top of a Current Debt line, which
+may hold the notes already."}
+
+  ;; --- Long-term debt --------------------------------------------------------
+  {:id :long-term-debt-noncurrent
+   :target "Long-Term Debt (Reclassified)"
+   :formula [:+ "Long-Term Debt" [:opt "Finance Lease Liability (Non-Current)"]
+             [:opt "Capital Lease Obligation (Non-Current)"]
+             [:opt "Operating Lease Liability (Non-Current)"]]
+   :guards [[:concept-not-in "Long-Term Debt"
+             #{"LongTermDebt" "LongTermDebtAndCapitalLeaseObligations"}]]
+   :notes "Long-term debt with the noncurrent lease liabilities, net of
+unamortized discount, i.e. XBRL carrying amounts. Both lease kinds are added
+(transition-era filers carry both). Guard: the combined LongTermDebt tag
+includes the current portion, and LongTermDebtAndCapitalLeaseObligations
+already includes leases - both handled below. OtherLongTermDebt is NOT
+added: it is typically a component of LongTermDebtNoncurrent."}
+  {:id :long-term-debt-incl-leases
+   :target "Long-Term Debt (Reclassified)"
+   :formula [:+ "Long-Term Debt" [:opt "Operating Lease Liability (Non-Current)"]]
+   :guards [[:concept-not-in "Long-Term Debt" #{"LongTermDebt"}]]
+   :notes "The winning concept is LongTermDebtAndCapitalLeaseObligations
+(noncurrent, finance leases already included - HON); operating leases still
+need adding in the post-ASC-842 era."}
+  {:id :long-term-debt-from-combined
+   :target "Long-Term Debt (Reclassified)"
+   :formula [:- "Long-Term Debt" "Current Portion of Long-Term Debt"
+             [:opt [:neg "Finance Lease Liability (Non-Current)"]]
+             [:opt [:neg "Capital Lease Obligation (Non-Current)"]]
+             [:opt [:neg "Operating Lease Liability (Non-Current)"]]]
+   :notes "Fallback when the combined LongTermDebt tag stands beside a current
+portion: remove the current portion and add the noncurrent lease liabilities,
+as the rules above do."}
+  {:id :long-term-debt-combined-no-current
+   :target "Long-Term Debt (Reclassified)"
+   :formula [:+ "Long-Term Debt"
+             [:opt "Finance Lease Liability (Non-Current)"]
+             [:opt "Capital Lease Obligation (Non-Current)"]
+             [:opt "Operating Lease Liability (Non-Current)"]]
+   :guards [[:present "Current Liabilities"]]
+   :notes "The combined LongTermDebt tag with no current portion tagged: the
+whole of it counts as long-term. Only on a classified balance sheet (a
+Current Liabilities line): on the unclassified balance sheets of REITs and
+other financial-format filers the tag is total debt. The value can be a few
+percent too high: a current portion under another tag."}
+  {:id :long-term-debt-components
+   :target "Long-Term Debt (Reclassified)"
+   :formula [:+ [:opt "Convertible Debt (Non-Current)"]
+             [:opt "Line of Credit (Non-Current)"]
+             [:opt "Senior Notes (Non-Current)"]
+             [:opt "Secured Debt (Non-Current)"]
+             [:opt "Loans Payable (Non-Current)"]
+             [:opt "Finance Lease Liability (Non-Current)"]
+             [:opt "Capital Lease Obligation (Non-Current)"]
+             [:opt "Operating Lease Liability (Non-Current)"]]
+   :guards [[:absent "Long-Term Debt"]]
+   :notes "No long-term debt line of any of the usual tags: the sum of the kinds
+of long-term debt the filer tags one by one (convertible debt, the long-term
+part of a credit line, senior notes, secured debt, loans payable) and of its
+noncurrent lease liabilities. A company without borrowings has only its
+leases here."}
+
+  ;; --- Receivables -----------------------------------------------------------
+  {:id :receivables-total
+   :target "Receivables (Reclassified)"
+   :formula [:+ "Accounts Receivable" [:opt "Income Taxes Receivable"]]
+   :guards [[:concept-not-in "Accounts Receivable" #{"AccountsReceivableNetCurrent"}]]
+   :notes "A filer that tags a total of its receivables (ReceivablesNetCurrent,
+accounts and other receivables, accounts and notes receivable) has the
+non-trade parts in it already; only the tax refund is added, which such
+filers show as a line of its own. The same holds for the receivables of
+a balance sheet without a current section (AccountsReceivableNet)."}
+  {:id :receivables-components
+   :target "Receivables (Reclassified)"
+   :formula [:+ "Accounts Receivable" [:opt "Nontrade Receivables"]
+             [:opt "Income Taxes Receivable"]
+             [:opt "Notes and Loans Receivable (Current)"]
+             [:opt "Contract Assets (Current)"]
+             [:opt "Related Party Receivables (Current)"]]
+   :notes "Trade receivables plus the non-trade receivables and tax refunds, net of
+allowances, plus current contract assets (revenue recognized and not yet
+billed, a line of its own since ASC 606) and current receivables from related
+parties and affiliates. Unbilled receivables, retainage and costs in excess of
+billings are left out, since many filers have them inside their trade
+receivables."}
+
+  ;; --- Preferred stock: carrying value incl. mezzanine ----------------------
+  {:id :preferred-stock-with-mezzanine
+   :target "Preferred Stock (Reclassified)"
+   :formula [:+ "Preferred Stock" [:opt "Redeemable Preferred Stock"]]
+   :notes "Preferred stock with the redeemable part that stands outside equity, at
+carrying value. TemporaryEquityCarryingAmountAttributableToParent (fallback
+concept) can over-include redeemable common - rare."}
+  {:id :preferred-stock-mezzanine-only
+   :target "Preferred Stock (Reclassified)"
+   :formula [:= "Redeemable Preferred Stock"]
+   :notes "Filers with redeemable preferred stock outside equity and no
+equity-section preferred line."}
+
+  ;; --- Equity totals ---------------------------------------------------------
+  {:id :stockholders-equity
+   :target "Stockholders Equity (Reclassified)"
+   :formula [:+ "Stockholders Equity" [:opt "Redeemable Preferred Stock"]]
+   :notes "Parent equity plus the redeemable preferred stock outside equity, as in the
+reclassified preferred stock. \"Stockholders Equity\" is parent-shaped
+by construction: the chains label the including-NCI concept \"Total Equity\",
+and for filers tagging only that concept the standardized-view identities
+re-derive parent equity as Total Equity - Noncontrolling Interest before the
+rules run."}
+  {:id :common-equity
+   :target "Common Equity (Reclassified)"
+   :formula [:- "Stockholders Equity (Reclassified)" [:opt "Preferred Stock (Reclassified)"]]
+   :notes "Common equity as the residual: stockholders equity less preferred stock."}
+  {:id :total-equity
+   :target "Total Equity (Reclassified)"
+   :formula [:+ "Stockholders Equity (Reclassified)" [:opt "Nonredeemable Noncontrolling Interest (Reclassified)"]]
+   :notes "Stockholders equity plus the noncontrolling interest within equity.
+Redeemable noncontrolling interest stays outside."}
+
+  ;; --- Cash and short-term investments --------------------------------------
+  {:id :cash-and-investments-sum
+   :target "Cash and Short-Term Investments (Reclassified)"
+   :formula [:+ "Cash and Equivalents" [:opt "Short-Term Investments"]
+             [:opt "Marketable Securities (Current)"] [:opt "Trading Assets"]]
+   :guards [[:concept-not-in "Cash and Equivalents"
+             #{"CashCashEquivalentsAndShortTermInvestments"}]]
+   :notes "Cash plus short-term investments. The sum does not depend on where a filer
+draws the 90-day line of cash equivalents. Current marketable securities and
+trading assets presented as separate lines (KO, INTC) are added when tagged."}
+  {:id :cash-and-investments-combined
+   :target "Cash and Short-Term Investments (Reclassified)"
+   :formula [:= "Cash and Equivalents"]
+   :notes "The winning concept already combines cash and short-term
+investments."}]}

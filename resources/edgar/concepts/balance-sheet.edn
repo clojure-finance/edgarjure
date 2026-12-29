@@ -3,7 +3,7 @@
  :taxonomy "us-gaap"
  :version "2026-12-27"
  :notes "Concept fallback chains for the balance sheet (instant observations).
-2026-07-31: added component line items for the Compustat balance-sheet
+2026-07-31: added component line items for the balance-sheet
 reclassification rules (AOCI, redeemable NCI/preferred, finance leases,
 debt components, receivable components). Current Debt now maps only
 DebtCurrent; component filers are covered by standardized-view identities

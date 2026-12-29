@@ -1,0 +1,332 @@
+{:ruleset :reclassified
+ :statement :income
+ :taxonomy "us-gaap"
+ :version "2026-12-29"
+ :notes "Reclassification rules for the income statement. They put the
+expense lines of different filers on one footing: depreciation and amortization
+out of the cost of revenue, R&D into SG&A, restructuring and other special
+charges out of operating income, excise taxes out of revenue. The original line
+items stay beside the reclassified ones. What the rules cannot see: how a filer
+splits D&A between cost of revenue and SG&A, R&D inside the cost of revenue, and
+expense lines under a filer's own tags, which the companyfacts API leaves out
+(AMZN's Fulfillment and Technology and Content; the FSDS cache has them)."
+ :aux {:cash-flow ["D&A" "Depreciation" "Amortization of Intangibles"]
+       :concepts ["DepreciationDepletionAndAmortization"
+                  "DepreciationAndAmortization"
+                  "DepreciationAmortizationAndAccretionNet"
+                  "ExplorationExpense"
+                  "OperatingCostsAndExpenses"
+                  "TaxesOther"
+                  "CostOfPurchasedOilAndGas"
+                  "OilAndGasRevenue"
+                  "RevenueFromContractWithCustomerIncludingAssessedTax"]}
+ :fsds
+ {:markers
+  [{:label "D&A Presented on Income Statement"
+    :on-income-statement true
+    :tags ["DepreciationDepletionAndAmortization"
+           "DepreciationAndAmortization"
+           "DepreciationAmortizationAndAccretionNet"
+           "Depreciation"
+           "DepreciationNonproduction"
+           "OtherDepreciationAndAmortization"]}
+   {:label "R&D Not Presented on Income Statement"
+    :on-income-statement false
+    :tags ["ResearchAndDevelopmentExpense"
+           "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"
+           "ResearchAndDevelopmentExpenseSoftwareExcludingAcquiredInProcessCost"]}]
+  :extension-labels
+  [["(?i)^fulfil?lment" "Fulfillment Expense"]
+   ["(?i)^technologyand(content|infrastructure)" "Technology and Content Expense"]]}
+ :rules
+ [{:id :da-components
+   :target "D&A (Reclassified)"
+   :formula [:+ "Depreciation" [:opt "Amortization of Intangibles"]]
+   :guards [[:at-least [:+ "Depreciation" [:opt "Amortization of Intangibles"]]
+             "DepreciationDepletionAndAmortization" 0.5]
+            [:at-least [:+ "Depreciation" [:opt "Amortization of Intangibles"]]
+             "DepreciationAndAmortization" 0.5]
+            [:at-least [:+ "Depreciation" [:opt "Amortization of Intangibles"]]
+             "DepreciationAmortizationAndAccretionNet" 0.5]]
+   :notes "Property depreciation plus amortization of intangibles. When a
+filer tags Depreciation separately, this sum is preferred over the combined
+cash-flow D&A tag, which can include more (AMZN's has the amortization of
+capitalized content). The guards reject a Depreciation tag that is a footnote
+fragment - less than half of any combined D&A tag the filer reports (UPS
+FY2019 tags Depreciation 212M against D&A 2.36B)."}
+  {:id :da-largest-tag
+   :target "D&A (Reclassified)"
+   :formula [:max "DepreciationDepletionAndAmortization" "DepreciationAndAmortization"
+             "DepreciationAmortizationAndAccretionNet"]
+   :notes "When no usable Depreciation component exists: the largest of the
+combined D&A tags the filer reports. Filers often tag more than one, and the
+smaller is typically a footnote subset (UPS FY2023-2025 tag
+DepreciationDepletionAndAmortization in a note and DepreciationAndAmortization
+on the cash flow statement). The cost: AMZN FY2012-2013, whose larger tag
+includes content amortization."}
+  {:id :da
+   :target "D&A (Reclassified)"
+   :formula [:= "D&A"]
+   :notes "Fallback: the cash-flow statement's D&A line item, including the
+standardized view's derived D&A."}
+  {:id :cost-of-revenue-oil-gas
+   :target "Cost of Revenue (Reclassified)"
+   :formula [:+ "Cost of Revenue" "OperatingCostsAndExpenses" "TaxesOther"
+             [:opt [:neg "Excise Taxes"]]]
+   :guards [[:present "ExplorationExpense"]]
+   :notes "Integrated oil presentation (an ExplorationExpense line identifies it):
+purchased crude and products + operating expenses + taxes other than on
+income, net of the excise taxes those taxes include in earlier years (CVX).
+D&A and exploration are separate lines and stay out."}
+  {:id :cost-of-revenue-oil-gas-purchased
+   :target "Cost of Revenue (Reclassified)"
+   :formula [:+ "CostOfPurchasedOilAndGas" "OperatingCostsAndExpenses" "TaxesOther"
+             [:opt [:neg "Excise Taxes"]]]
+   :guards [[:present "ExplorationExpense"]]
+   :notes "Same construction for filers tagging purchases as
+CostOfPurchasedOilAndGas (outside the Cost of Revenue chain)."}
+  {:id :cost-of-revenue-tagged-ex-da
+   :target "Cost of Revenue (Reclassified)"
+   :formula [:= "Cost of Revenue (Excluding D&A)"]
+   :notes "A filer that presents its cost of sales exclusive of depreciation
+and amortization tags it as such (CostOfGoodsAndServiceExcludingDepreciation-
+DepletionAndAmortization and its goods-only and services-only variants). That
+line is taken as it stands, and nothing is stripped from it. Preferred over
+:cost-of-revenue-ex-da for the filers that tag both a cost of revenue and this
+line."}
+  {:id :cost-of-revenue-da-presented
+   :target "Cost of Revenue (Reclassified)"
+   :formula [:= "Cost of Revenue"]
+   :guards [[:present "D&A Presented on Income Statement"]]
+   :notes "FSDS placement guard: when the filer presents D&A as its own income
+statement line, the reported cost-of-revenue line already excludes it and
+stripping D&A would double-count. The marker row is injected from FSDS pre.txt
+(only when the FSDS cache is enabled), so this rule never fires otherwise."}
+  {:id :cost-of-revenue-ex-da
+   :target "Cost of Revenue (Reclassified)"
+   :formula [:- "Cost of Revenue" "D&A (Reclassified)"]
+   :guards [[:lt "D&A (Reclassified)" "Cost of Revenue"]]
+   :notes "Cost of revenue without D&A. The full D&A is taken out of the cost of
+revenue and none out of SG&A, since the filings do not say how it is split.
+With the FSDS cache enabled, D&A that is presented on the cash flow statement
+only is what licenses this strip; filers with a D&A line on the income
+statement are caught by :cost-of-revenue-da-presented above."}
+  {:id :sga-oil-gas
+   :target "SG&A (Reclassified)"
+   :formula [:+ "SG&A Expense" "ExplorationExpense"]
+   :notes "Integrated oil presentation: SG&A + exploration expense. R&D sits inside
+operating expenses and is not added (CVX)."}
+  {:id :sga-rd-off-statement
+   :target "SG&A (Reclassified)"
+   :formula [:= "SG&A Expense"]
+   :guards [[:present "R&D Not Presented on Income Statement"]]
+   :notes "FSDS placement guard: a filer that discloses R&D only in the notes
+carries it inside another expense line already (SG&A or cost of sales), so
+adding the tagged R&D amount would count it twice (PG, PEP). The marker row
+comes from FSDS pre.txt and needs the FSDS cache; without it the rule below
+adds R&D."}
+  {:id :sga-plus-rd
+   :target "SG&A (Reclassified)"
+   :formula [:+ "SG&A Expense" [:opt "R&D Expense"]]
+   :notes "SG&A with R&D folded in (R&D stays an item of its own too, see
+:rd-reported). Caveat: filers that embed R&D in the cost of revenue and tag the
+notes value (e.g. HON) are over-added; not detectable from companyfacts."}
+  {:id :sga-components
+   :target "SG&A (Reclassified)"
+   :formula [:+ "Selling and Marketing Expense" "General and Administrative Expense"
+             [:opt "R&D Expense"]]
+   :notes "Component fallback for filers with no combined SG&A tag (MSFT, ORCL,
+CSCO tag S&M and G&A separately)."}
+  {:id :sga-opex-lines
+   :target "SG&A (Reclassified)"
+   :formula [:+ "General and Administrative Expense" [:opt "Marketing Expense"]
+             [:opt "Fulfillment Expense"] [:opt "Technology and Content Expense"]
+             [:opt "R&D Expense"]]
+   :notes "E-commerce presentation fallback (AMZN): no SG&A or S&M tag; the
+operating expense lines besides cost of sales - fulfillment, marketing,
+technology, G&A - are added up. Fulfillment and Technology & Content are
+extension tags supplied as FSDS operand rows when the FSDS cache is enabled;
+without it this rule still fires but understates. The other-operating line is
+excluded whichever way it is tagged (OtherCostAndExpenseOperating or
+OtherOperatingIncomeExpenseNet)."}
+  {:id :revenue-incl-tax-ex-excise
+   :target "Revenue (Reclassified)"
+   :formula [:- "RevenueFromContractWithCustomerIncludingAssessedTax" "Excise Taxes"]
+   :notes "Revenue net of excise taxes: a filer that tags its gross
+revenue as IncludingAssessedTax and its excise taxes separately gets the
+difference. Preferred over the Revenue chain, whose generic Revenues tag can
+be a total that also includes equity-affiliate and other income (CVX FY2016)."}
+  {:id :revenue-oil-gas
+   :target "Revenue (Reclassified)"
+   :formula [:- "OilAndGasRevenue" [:opt "Excise Taxes"]]
+   :guards [[:present "ExplorationExpense"]]
+   :notes "Integrated oil presentation: sales and other operating revenues
+(OilAndGasRevenue) net of excise, leaving out the income from equity
+affiliates and other income that the filer's Revenues total includes (CVX
+FY2009-2015)."}
+  {:id :revenue-ex-excise-gp-tieout
+   :target "Revenue (Reclassified)"
+   :formula [:- "Revenue" "Excise Taxes"]
+   :guards [[:concept-in "Gross Profit" #{"GrossProfit"}]
+            [:ties [:- "Revenue" "Cost of Revenue" "Excise Taxes"] "Gross Profit" 0.005]]
+   :notes "Revenue net of excise taxes. Arithmetic proof that the
+tagged revenue still contains excise: the filer's reported GrossProfit ties
+out (within 0.5%) to Revenue - Cost of Revenue - Excise Taxes. Catches filers
+whose revenue tag claims to exclude assessed taxes while the value includes
+them (MO FY2016-2019 tag RevenueFromContractWithCustomerExcludingAssessedTax
+for net revenues that include excise: FY2016 25.744B - 7.765B - 6.407B =
+reported GrossProfit 11.572B), which the concept-name guard below cannot
+see. Needs a reported GrossProfit tag and a tagged excise line."}
+  {:id :revenue-ex-excise
+   :target "Revenue (Reclassified)"
+   :formula [:- "Revenue" "Excise Taxes"]
+   :guards [[:concept-not-in "Revenue"
+             #{"RevenueFromContractWithCustomerExcludingAssessedTax"}]]
+   :notes "Revenue net of excise taxes. Applies only when the winning
+revenue concept is not already net of assessed taxes and the filer tags an
+excise-tax line. The guard trusts the concept name; the tie-out rule above
+covers filers whose ExcludingAssessedTax revenue still includes excise when
+they also report GrossProfit, but without a reported gross profit such
+mis-tagged revenue goes un-netted. Excise lines tagged outside the Excise
+Taxes chain (e.g. as a cost-of-revenue component) are not seen."}
+  {:id :revenue
+   :target "Revenue (Reclassified)"
+   :formula [:= "Revenue"]
+   :notes "No excise netting applies: the Revenue line as tagged, so the
+item exists for every filer, not only excise filers."}
+  {:id :gross-profit-net-revenue
+   :target "Gross Profit (Reclassified)"
+   :formula [:- "Revenue (Reclassified)" "Cost of Revenue (Reclassified)"]
+   :notes "The reclassified revenue (excise-netted where that applies) less the
+reclassified cost of revenue, so gross profit before D&A."}
+  {:id :special-items-combined-restructuring
+   :target "Special Items (Reclassified)"
+   :formula [:neg-sum "Restructuring Charges" "Goodwill Impairment"
+             "Acquisition-Related Costs" "Litigation Settlement" "In-Process R&D"]
+   :guards [[:concept-in "Restructuring Charges"
+             #{"RestructuringCostsAndAssetImpairmentCharges"
+               "RestructuringSettlementAndImpairmentProvisions"}]]
+   :notes "Filers whose restructuring concept already includes asset
+impairments: the separate Impairment Charges operand would double-count, so
+it is dropped here (Goodwill Impairment stays - not inside the combined
+tags)."}
+  {:id :special-items-aggregate-impairment
+   :target "Special Items (Reclassified)"
+   :formula [:neg-sum "Restructuring Charges" "Impairment Charges"
+             "Acquisition-Related Costs" "Litigation Settlement" "In-Process R&D"]
+   :guards [[:concept-in "Impairment Charges" #{"AssetImpairmentCharges"}]
+            [:lte "Goodwill Impairment" "Impairment Charges"]]
+   :notes "AssetImpairmentCharges is the aggregate asset write-down concept,
+goodwill included; when the filer also tags GoodwillImpairmentLoss no larger
+than it, the goodwill amount is taken to sit inside the aggregate and the
+separate Goodwill Impairment operand is dropped. INTC FY2024 shows it:
+AssetImpairmentCharges 3.631B is the 'asset impairment charges' line of its
+restructuring-and-other-charges note, which the filing says includes 3.1B
+of goodwill and acquired-intangible impairments (GoodwillImpairmentLoss
+2.984B); adding both counted the goodwill twice. A goodwill amount larger
+than the aggregate cannot be inside it and falls through to the rule
+below."}
+  {:id :special-items
+   :target "Special Items (Reclassified)"
+   :formula [:neg-sum "Restructuring Charges" "Impairment Charges" "Goodwill Impairment"
+             "Acquisition-Related Costs" "Litigation Settlement" "In-Process R&D"]
+   :notes "Restructuring, impairment, acquisition, litigation and in-process R&D
+charges, as a negative number: they are kept out of the reclassified operating
+income. Only the operating portion visible in XBRL tags is captured;
+non-operating special items (divestiture gains etc.) are not. The
+combined-restructuring-tag double-count case is handled by the guarded rule
+above."}
+  {:id :cost-of-revenue-total-costs
+   :target "Cost of Revenue (Reclassified)"
+   :formula [:+ "Total Costs and Expenses" [:neg "D&A (Reclassified)"]
+             [:opt "Special Items (Reclassified)"]]
+   :guards [[:absent "Cost of Revenue"] [:absent "SG&A Expense"]
+            [:absent "Selling and Marketing Expense"]
+            [:absent "General and Administrative Expense"]]
+   :notes "Filers presenting expenses by nature (compensation, fuel, purchased
+transportation, ...) with neither a cost-of-revenue nor an SG&A line (UPS): all
+operating costs before D&A count as cost of revenue, and SG&A stays empty.
+Built from the reported total less D&A and less the special-item charges
+inside it; placed after the special-items rules so the charge is known."}
+  {:id :operating-costs-oil-gas
+   :target "Operating Costs before D&A (Reclassified)"
+   :formula [:+ "Cost of Revenue (Reclassified)" "SG&A (Reclassified)"]
+   :guards [[:present "ExplorationExpense"] [:present "OperatingCostsAndExpenses"]
+            [:present "TaxesOther"]]
+   :notes "Integrated oil presentation: cost of revenue and SG&A come from the rules
+made for it (:cost-of-revenue-oil-gas, :sga-oil-gas), and their sum is preferred
+over the filer's total of costs and expenses, which also holds interest and
+other items (CVX)."}
+  {:id :operating-costs-total
+   :target "Operating Costs before D&A (Reclassified)"
+   :formula [:+ "Total Costs and Expenses" [:neg "D&A (Reclassified)"]
+             [:opt "Special Items (Reclassified)"]]
+   :notes "The filer's own total of costs and expenses, less D&A and less the
+special-item charges inside it; placed after the special-items rules so the
+charge is known. Preferred over cost of revenue + SG&A wherever the total is
+tagged: the sum misses every operating expense line that is neither. For filers
+presenting expenses by nature, without a cost-of-revenue and an SG&A line, it
+equals the cost of revenue (:cost-of-revenue-total-costs)."}
+  {:id :operating-costs
+   :target "Operating Costs before D&A (Reclassified)"
+   :formula [:+ "Cost of Revenue (Reclassified)" "SG&A (Reclassified)"]
+   :notes "Operating costs before D&A as cost of revenue + SG&A, for filers
+without a tagged total of costs and expenses."}
+  {:id :operating-costs-from-operating-income
+   :target "Operating Costs before D&A (Reclassified)"
+   :formula [:- "Revenue (Reclassified)" "Operating Income before D&A (Reclassified)"]
+   :notes "Filers with neither a cost-of-revenue line nor a total of costs and
+expenses, but with an operating income line: what lies between revenue and
+operating income before D&A is the operating cost. Special items that are not
+tagged stay inside."}
+  {:id :cost-of-revenue-residual
+   :target "Cost of Revenue (Reclassified)"
+   :formula [:- "Operating Costs before D&A (Reclassified)" "SG&A (Reclassified)"]
+   :guards [[:lt "SG&A (Reclassified)" "Operating Costs before D&A (Reclassified)"]]
+   :notes "Filers without a usable cost-of-revenue line (none tagged, or one
+that is smaller than D&A and so only a part): the operating costs that are
+not SG&A are cost of revenue. The operating costs then come from the total of
+costs and expenses or from operating income."}
+  {:id :operating-income
+   :target "Operating Income (Reclassified)"
+   :formula [:- "Operating Income" [:opt "Special Items (Reclassified)"]
+             [:opt "Gain (Loss) on Sale of Assets"]]
+   :notes "OperatingIncomeLoss after D&A, with special-item charges added back. Gains
+and losses on asset sales are removed via subtraction because the XBRL tag is
+signed: a gain (positive) is taken out of operating income, a loss (negative)
+is added back. They are kept out of the Special Items row itself, whose
+:neg-sum operands are positively-tagged charges. A gain reported below the
+operating line would be over-removed, which companyfacts cannot detect.
+Recurring gains (e.g. in oil, coal or transport, where asset sales are part of
+normal operations) are treated like any other."}
+  {:id :operating-income-bottom-up
+   :target "Operating Income (Reclassified)"
+   :formula [:- "Revenue (Reclassified)" "Operating Costs before D&A (Reclassified)" "D&A (Reclassified)"]
+   :guards [[:absent "Operating Income"]
+            [:ties [:+ "Cost of Revenue (Reclassified)" "SG&A (Reclassified)" "D&A (Reclassified)"]
+             "Total Costs and Expenses" 0.02]]
+   :notes "Filers that report no operating income line (e.g. CVX): revenue less
+operating costs and D&A. Only when cost of revenue + SG&A + D&A reconciles to
+the filer's reported total costs within 2% - the arithmetic evidence that the
+total holds operating costs only. Without that tie-out (IBM, HON, GE) the
+total also has interest and other non-operating expense in it and no value is
+emitted."}
+  {:id :operating-income-before-da
+   :target "Operating Income before D&A (Reclassified)"
+   :formula [:+ "Operating Income (Reclassified)" "D&A (Reclassified)"]
+   :notes "The reclassified operating income plus D&A. Built top-down from
+operating income rather than bottom-up as revenue less operating costs; as a
+consequence the two need not agree exactly for firms with expense lines
+outside cost of revenue and SG&A."}
+  {:id :rd-reported
+   :target "R&D Expense (Reclassified)"
+   :formula [:= "R&D Expense"]
+   :notes "The reported R&D line as an item of its own. It is also inside the
+reclassified SG&A, so do not add the two."}
+  {:id :rd-tech-content
+   :target "R&D Expense (Reclassified)"
+   :formula [:= "Technology and Content Expense"]
+   :notes "Filers with no R&D tag but a technology line (AMZN's Technology and
+content / Technology and infrastructure extension tag): that line counts as
+R&D. The operand is an FSDS extension row - without the FSDS cache this rule
+cannot fire."}]}

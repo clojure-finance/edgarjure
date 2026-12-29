@@ -14,13 +14,13 @@
 
    Why this matters for standardization: unlike the companyfacts API, these
    sets include company extension tags and statement placement — the two
-   ingredients Compustat-style cross-company standardization needs most.
+   ingredients cross-company standardization needs most.
    One bulk download covers every filer for a quarter, instead of one HTTP
    call per company.
 
    Two access styles:
 
-   1. Managed (what the :compustat statement view uses): enable the local
+   1. Managed (what the :reclassified statement view uses): enable the local
       quarter cache and let per-filing contexts stream what they need —
         (fsds/enable-cache!)                        ; or (e/enable-fsds!)
         (fsds/annual-filing-context \"1018724\" \"2026-02-06\")
@@ -41,17 +41,16 @@
      ;; (their :version is the filing's adsh instead of a us-gaap release):
      (fsds/presentation pre adsh :stmt \"IS\")
 
-     ;; Which statement does each tag sit on? The Compustat-reclass guard
-     ;; question: D&A on \"CF\" only means it is embedded in the income
+     ;; Which statement does each tag sit on? The question of the
+     ;; reclassification guards: D&A on \"CF\" only means it is embedded in the income
      ;; statement expense lines (strip it); D&A presented on \"IS\" means
      ;; the expense lines already exclude it:
      (get (fsds/statement-placement pre adsh)
           \"DepreciationDepletionAndAmortization\")   ;=> #{\"CF\"} for AMZN
 
      ;; Values for extension tags the companyfacts API cannot see (e.g.
-     ;; AMZN's Fulfillment / Technology and infrastructure, which Compustat
-     ;; folds into XSGA/XRD — FY2025 TechnologyAndInfrastructureExpense
-     ;; equals Compustat XRD exactly):
+     ;; AMZN's Fulfillment / Technology and infrastructure, which the
+     ;; :reclassified view folds into SG&A and R&D):
      (fsds/facts-for num adsh :qtrs 4 :tag \"FulfillmentExpense\")"
   (:require [edgar.core :as core]
             [edgar.util :as util]
@@ -120,11 +119,11 @@
 ;;; order — for STANDARD AND EXTENSION tags alike. This answers questions
 ;;; the companyfacts API cannot:
 ;;;   - does this filer present D&A as its own income statement line?
-;;;     (if yes, its reported COGS/SG&A likely already exclude D&A and
-;;;     Compustat-style D&A stripping would double-count)
+;;;     (if yes, its reported cost of revenue and SG&A likely already
+;;;     exclude D&A and stripping it would double-count)
 ;;;   - which extension tags carry income statement lines, and under what
 ;;;     labels? (e.g. AMZN's Fulfillment / Technology and content, which
-;;;     Compustat folds into XSGA/XRD)
+;;;     the :reclassified view folds into SG&A and R&D)
 ;;; num.txt then carries the values for those extension tags.
 ;;; ---------------------------------------------------------------------------
 
@@ -165,7 +164,7 @@
   "Map of tag name -> set of statement codes for one submission (adsh).
    Example: {\"DepreciationDepletionAndAmortization\" #{\"CF\"} ...}
    A tag mapped to #{\"CF\"} but not \"IS\" is presented on the cash flow
-   statement only — the signal the Compustat reclassification rules need to
+   statement only — the signal the reclassification rules need to
    decide whether D&A is embedded in the income statement expense lines."
   [pre-ds adsh]
   (placement-map
@@ -202,7 +201,7 @@
 (defn enable-cache!
   "Enable the local FSDS quarter cache (downloads on first use per quarter).
    Options: :dir (default ~/.edgarjure/fsds). Returns the active config.
-   When enabled, the income statement's :view :compustat augments its
+   When enabled, the income statement's :view :reclassified augments its
    reclassification rules with FSDS statement placement and extension-tag
    operands for 10-K periods. 10-Q queries are unaffected: the 10-K rows
    they build internally for Q4/LTM derivation deliberately skip the FSDS

@@ -782,7 +782,7 @@
                            (q "DepreciationDepletionAndAmortization" start end da form filed)]]
                   row)))
         chains [["Cost of Revenue" "CostOfRevenue"]]
-        rs reclass/compustat-income-ruleset
+        rs reclass/income-ruleset
         reclass {:ruleset rs
                  :aux-fn (#'edgar.financials/reclass-aux-fn facts nil rs)
                  :fsds-aux-fn (#'edgar.financials/fsds-aux-fn "0000320193" rs)}
@@ -796,7 +796,7 @@
                                  fin/income-statement-identities reclass)
                                 {:nil-missing? true}))))
         cogs (fn [rows end]
-               (first (filter #(and (= "COGS (Compustat)" (:line-item %))
+               (first (filter #(and (= "Cost of Revenue (Reclassified)" (:line-item %))
                                     (= end (str (:end %)))
                                     (or (= 3 (:duration-months %))
                                         (= 12 (:duration-months %))))
@@ -804,7 +804,7 @@
     (testing "the stubbed FSDS context does reach 10-K output (marker rule)"
       (let [fy (cogs (build "10-K") "2023-09-30")]
         (is (= 460.0 (:val fy)))
-        (is (= :cogs-da-presented (:rule fy)))))
+        (is (= :cost-of-revenue-da-presented (:rule fy)))))
     (testing "10-Q LTM derives Q4 under one rule regime"
       ;; COGS ex D&A by quarter: Q1 90, Q2 100, Q3 110, Q4 (420 - 300) 120,
       ;; next Q1 130 -> LTM 460. Mixing regimes gave Q4 = 460 - 300 = 160.
@@ -907,8 +907,8 @@
                                 (ds/rows w {:nil-missing? true})))]
         (is (= 48351.0 (get fy17 "Net Income")))))))
 
-(deftest compustat-view-first-reported-test
-  ;; :view :compustat keeps the value the fiscal year's own 10-K reported;
+(deftest reclassified-view-first-reported-test
+  ;; :view :reclassified keeps the value the fiscal year's own 10-K reported;
   ;; the other views keep the latest restatement
   (with-redefs [company/company-cik (fn [t] t)
                 xbrl/get-facts-dataset (fn [_ & _] (ds/->dataset aapl-like-10k-facts))]
@@ -919,8 +919,8 @@
                       (filter #(= "2017-09-30" (str (:end %))))
                       first
                       (#(get % "Net Income"))))]
-      (testing ":compustat returns the first-reported value"
-        (is (= 48351.0 (fy17 :view :compustat))))
+      (testing ":reclassified returns the first-reported value"
+        (is (= 48351.0 (fy17 :view :reclassified))))
       (testing ":standardized returns the latest restatement"
         (is (= 48000.0 (fy17 :view :standardized))))
       (testing "the balance sheet and cash flow follow the same rule"
@@ -934,7 +934,7 @@
                                        {:nil-missing? true})
                               (filter #(= "Total Assets" (:line-item %)))
                               first :val))]
-            (is (= 375.0 (assets :compustat)))
+            (is (= 375.0 (assets :reclassified)))
             (is (= 370.0 (assets :standardized))))))
       (testing "10-Q statements keep the latest value"
         (with-redefs [xbrl/get-facts-dataset
@@ -945,12 +945,12 @@
                           (fact "NetIncomeLoss" "2017-07-02" "2017-09-30" 9.0 "2018-11-05"
                                 :form "10-Q")]))]
           (is (= [9.0] (->> (ds/rows (fin/income-statement "X" :industry :standard
-                                                           :form "10-Q" :view :compustat)
+                                                           :form "10-Q" :view :reclassified)
                                      {:nil-missing? true})
                             (filter #(= "Net Income" (:line-item %)))
                             (mapv :val)))))))))
 
-(deftest compustat-view-first-reported-across-tags-test
+(deftest reclassified-view-first-reported-across-tags-test
   ;; a restatement under another tag of the chain (MSFT FY2017, ASC 606) must
   ;; not displace the first-reported value of the line item
   (let [asc606 "RevenueFromContractWithCustomerExcludingAssessedTax"
@@ -971,26 +971,26 @@
                        (filter #(and (= line-item (:line-item %)) (= end (str (:end %)))))
                        (mapv :val))))]
     (testing "the fiscal year's own 10-K wins over a preferred tag of the next one"
-      (is (= [89950.0] (value facts "Revenue" "2017-06-30" :view :compustat)))
-      (is (= [89950.0] (value facts "Revenue (Compustat)" "2017-06-30" :view :compustat))))
+      (is (= [89950.0] (value facts "Revenue" "2017-06-30" :view :reclassified)))
+      (is (= [89950.0] (value facts "Revenue (Reclassified)" "2017-06-30" :view :reclassified))))
     (testing "a year reported only under the new tag keeps it"
-      (is (= [110360.0] (value facts "Revenue" "2018-06-30" :view :compustat))))
+      (is (= [110360.0] (value facts "Revenue" "2018-06-30" :view :reclassified))))
     (testing "the other views keep the restatement"
       (is (= [96571.0] (value facts "Revenue" "2017-06-30" :view :standardized))))
     (testing "tags of different scope are still chosen by chain priority"
-      (is (= [21204.0] (value facts "Net Income" "2017-06-30" :view :compustat))))
+      (is (= [21204.0] (value facts "Net Income" "2017-06-30" :view :reclassified))))
     (testing "within the first 10-K chain priority decides"
       (is (= [90000.0] (value (conj facts (row "Revenues" fy17 90000.0 "2017-08-02"))
-                              "Revenue" "2017-06-30" :view :compustat))))
+                              "Revenue" "2017-06-30" :view :reclassified))))
     (testing ":as-of before the next 10-K gives the same value"
       (is (= [89950.0] (value facts "Revenue" "2017-06-30"
-                              :view :compustat :as-of "2017-12-31"))))
+                              :view :reclassified :as-of "2017-12-31"))))
     (testing "10-Q statements keep the latest value"
       (let [q ["2017-07-01" "2017-09-30"]]
         (is (= [24538.0]
                (value [(row "SalesRevenueNet" q 24000.0 "2017-10-26" :form "10-Q")
                        (row asc606 q 24538.0 "2018-10-24" :form "10-Q")]
-                      "Revenue" "2017-09-30" :form "10-Q" :view :compustat)))))))
+                      "Revenue" "2017-09-30" :form "10-Q" :view :reclassified)))))))
 
 (deftest revenue-check-test
   ;; a preferred tag that holds only a part of revenue (or a zero) does not
@@ -1008,7 +1008,7 @@
                          (filter #(= "Revenue" (:line-item %)))
                          (mapv (juxt :val :method)))))]
     (testing "a part of revenue gives way to the total, in every labeled view"
-      (doseq [view [:normalized :standardized :compustat]]
+      (doseq [view [:normalized :standardized :reclassified]]
         (is (= [[6038.0 :direct]] (revenue [[contracts 761.0] ["Revenues" 6038.0]] :view view))
             (str view))))
     (testing "so does a zero"
@@ -1050,7 +1050,7 @@
       (is (= [[83.1 :direct]] (revenue [["Revenues" 29.4 "2024-08-08"]
                                         ["SalesRevenueNet" 83.1 "2024-08-08"]
                                         ["SalesRevenueNet" 74.4 "2026-08-09"]]
-                                       :view :compustat))))
+                                       :view :reclassified))))
     (testing "10-Q statements are checked too"
       (is (= [[100.0 :direct]] (revenue [[contracts 20.0 filed "10-Q"] ["Revenues" 100.0 filed "10-Q"]]
                                         :form "10-Q"))))
@@ -1171,10 +1171,10 @@
 ;;; Industry routing
 ;;; ---------------------------------------------------------------------------
 
-(deftest compustat-view-industry-gated-test
+(deftest reclassified-view-industry-gated-test
   ;; the income reclassification rules were fitted on :standard chains — on
-  ;; bank/insurance/REIT chains :view :compustat must equal :standardized
-  ;; instead of emitting a Compustat-branded view whose rules cannot fire
+  ;; bank/insurance/REIT chains :view :reclassified must equal :standardized
+  ;; instead of emitting items whose rules cannot fire
   (let [facts (ds/->dataset
                [{:taxonomy "us-gaap" :concept "InterestAndDividendIncomeOperating"
                  :unit "USD" :start "2023-01-01" :end "2023-12-31" :val 50.0
@@ -1191,7 +1191,7 @@
         run (fn [industry]
               (with-redefs [company/company-cik (fn [t] t)
                             xbrl/get-facts-dataset (fn [_ & _] facts)]
-                (vec (ds/column (fin/income-statement "X" :view :compustat
+                (vec (ds/column (fin/income-statement "X" :view :reclassified
                                                       :industry industry)
                                 :method))))]
     (testing "bank chains: no reclassified rows"
@@ -1329,7 +1329,7 @@
       (is (empty? (fin/unmapped-concepts))))))
 
 (deftest new-line-items-present-test
-  ;; Items added by the Compustat validation passes (2026-07).
+  ;; Items added in 2026-07.
   (testing "balance sheet chains include the common research variables"
     (let [labels (set (map first fin/balance-sheet-concepts))]
       (is (contains? labels "Accounts Payable"))
@@ -1357,7 +1357,7 @@
 ;;; ---------------------------------------------------------------------------
 
 (deftest ten-k-footnote-quarters-do-not-displace-10q-quarters-test
-  ;; regression (PG live, 10-Q :view :compustat, quarter ending 2019-09-30):
+  ;; regression (PG live, 10-Q :view :reclassified, quarter ending 2019-09-30):
   ;; the 10-K's quarterly-footnote rows joined the 10-Q quarter derivation
   ;; and, as directly reported 3-month values, overrode the 10-Q's own
   ;; quarters, so :val-ltm summed a 10-K footnote figure (another rule
@@ -1387,10 +1387,11 @@
     (testing "the Q3 YTD row derives its quarter from the 10-Q YTD rows"
       (is (= 120.0 (:val-q (first (filter #(= "2023-06-30" (str (:end %))) rows))))))))
 
-(deftest compustat-10q-quarters-have-dp-test
+(deftest reclassified-10q-quarters-have-da-test
   ;; a 10-Q's cash flow statement is year to date, so the D&A of the second
   ;; and third quarter exists only as a difference; without it the 3-month
-  ;; windows of the income statement had no DP, COGS, Gross Profit or OIBDP
+  ;; windows of the income statement had no reclassified D&A, cost of revenue,
+  ;; gross profit or operating income before D&A
   (let [q (fn [concept start end v] (fact concept start end v "2023-08-01" :form "10-Q"))
         facts (ds/->dataset
                [(q "CostOfRevenue" "2023-01-01" "2023-03-31" 60.0)
@@ -1401,29 +1402,29 @@
     (with-redefs [company/company-cik (fn [t] t)
                   xbrl/get-facts-dataset (fn [_ & _] facts)]
       (let [rows (ds/rows (fin/income-statement "X" :industry :standard :form "10-Q"
-                                                :view :compustat)
+                                                :view :reclassified)
                           {:nil-missing? true})
             v (fn [li start end]
                 (:val (first (filter #(and (= li (:line-item %)) (= start (str (:start %)))
                                            (= end (str (:end %))))
                                      rows))))]
         (testing "the second quarter alone: D&A is the difference of the two YTD values"
-          (is (= 12.0 (v "DP (Compustat)" "2023-04-01" "2023-06-30")))
-          (is (= 58.0 (v "COGS (Compustat)" "2023-04-01" "2023-06-30"))))
+          (is (= 12.0 (v "D&A (Reclassified)" "2023-04-01" "2023-06-30")))
+          (is (= 58.0 (v "Cost of Revenue (Reclassified)" "2023-04-01" "2023-06-30"))))
         (testing "the windows the filer reports are as before"
-          (is (= 10.0 (v "DP (Compustat)" "2023-01-01" "2023-03-31")))
-          (is (= 22.0 (v "DP (Compustat)" "2023-01-01" "2023-06-30")))
-          (is (= 108.0 (v "COGS (Compustat)" "2023-01-01" "2023-06-30"))))))))
+          (is (= 10.0 (v "D&A (Reclassified)" "2023-01-01" "2023-03-31")))
+          (is (= 22.0 (v "D&A (Reclassified)" "2023-01-01" "2023-06-30")))
+          (is (= 108.0 (v "Cost of Revenue (Reclassified)" "2023-01-01" "2023-06-30"))))))))
 
 (deftest ten-k-footnote-windows-not-reclassified-test
   ;; regression (PG live): 10-K quarterly-footnote rows were reclassified
-  ;; with most operands missing, e.g. "OIADP (Compustat)" equal to plain
-  ;; operating income, labelled :rule :oiadp
+  ;; with most operands missing, e.g. "Operating Income (Reclassified)" equal to plain
+  ;; operating income, labelled :rule :operating-income
   (let [facts (ds/->dataset
                [(fact "OperatingIncomeLoss" "2022-10-01" "2023-09-30" 400.0 "2023-11-15")
                 (fact "RestructuringCharges" "2022-10-01" "2023-09-30" 50.0 "2023-11-15")
                 (fact "OperatingIncomeLoss" "2023-07-01" "2023-09-30" 90.0 "2023-11-15")])
-        rs reclass/compustat-income-ruleset
+        rs reclass/income-ruleset
         out (vec (ds/rows (#'edgar.financials/normalized-statement
                            facts [["Operating Income" "OperatingIncomeLoss"]
                                   ["Restructuring Charges" "RestructuringCharges"]]
@@ -1431,9 +1432,9 @@
                            {:ruleset rs
                             :aux-fn (#'edgar.financials/reclass-aux-fn facts nil rs)})
                           {:nil-missing? true}))
-        oiadp (filter #(= "OIADP (Compustat)" (:line-item %)) out)]
+        op-income (filter #(= "Operating Income (Reclassified)" (:line-item %)) out)]
     (testing "the fiscal-year window is reclassified"
-      (is (= [[12 450.0]] (mapv (juxt :duration-months :val) oiadp))))
+      (is (= [[12 450.0]] (mapv (juxt :duration-months :val) op-income))))
     (testing "the 3-month footnote window keeps only its as-reported rows"
       (is (= #{:direct} (set (keep #(when (= 3 (:duration-months %)) (:method %)) out)))))))
 
@@ -1491,13 +1492,13 @@
     (testing ":end first, then line items in the given order, (Q)/(LTM) beside each"
       (let [rows [{:end "2024-03-31" :line-item "Net Income" :val 1 :val-q 1 :val-ltm 4}
                   {:end "2024-03-31" :line-item "Revenue" :val 2 :val-q 2 :val-ltm 8}
-                  {:end "2024-03-31" :line-item "Zeta (Compustat)" :val 3 :val-q 3 :val-ltm 12}
+                  {:end "2024-03-31" :line-item "Zeta (Test)" :val 3 :val-q 3 :val-ltm 12}
                   {:end "2024-03-31" :line-item "Alpha Extra" :val 4 :val-q 4 :val-ltm 16}]
-            result (f (ds/->dataset rows) "10-Q" ["Revenue" "Net Income" "Zeta (Compustat)"])]
+            result (f (ds/->dataset rows) "10-Q" ["Revenue" "Net Income" "Zeta (Test)"])]
         (is (= [:end
                 "Revenue" "Revenue (Q)" "Revenue (LTM)"
                 "Net Income" "Net Income (Q)" "Net Income (LTM)"
-                "Zeta (Compustat)" "Zeta (Compustat) (Q)" "Zeta (Compustat) (LTM)"
+                "Zeta (Test)" "Zeta (Test) (Q)" "Zeta (Test) (LTM)"
                 "Alpha Extra" "Alpha Extra (Q)" "Alpha Extra (LTM)"]
                (vec (ds/column-names result))))))))
 
@@ -1549,7 +1550,7 @@
     (is (not-any? cols [:val-q :val-ltm :duration-months]))))
 
 (deftest derived-rows-drop-operand-metadata-test
-  ;; regression (AAPL live): "Gross Profit (Compustat)" carried the revenue
+  ;; regression (AAPL live): "Gross Profit (Reclassified)" carried the revenue
   ;; operand's :label "Revenue from Contract with Customer..." and :frame
   (let [f #'edgar.financials/apply-identities
         base {:unit "USD" :start "2023-01-01" :end "2023-12-31" :method :direct
@@ -1670,8 +1671,8 @@
       (testing "later filings restate it, as they do a 10-K"
         (is (= [[5360.0 "10-KT/A"]] (cell "Total Assets" "2015-12-31" (balance :as-of "2016-12-31"))))
         (is (= [[5324.0 "10-K"]] (cell "Total Assets" "2015-12-31" (balance)))))
-      (testing ":compustat keeps what the 10-KT reported first, not its amendment"
-        (is (= [[5353.556 "10-KT"]] (cell "Total Assets" "2015-12-31" (balance :view :compustat)))))
+      (testing ":reclassified keeps what the 10-KT reported first, not its amendment"
+        (is (= [[5353.556 "10-KT"]] (cell "Total Assets" "2015-12-31" (balance :view :reclassified)))))
       (testing "the months of the transition period are a period of the income statement"
         (is (= [[180.0 "10-KT"]] (cell "Net Income" "2015-12-31" (income)))))
       (testing "10-Q statements read a 10-QT"
@@ -1706,7 +1707,7 @@
         (is (= 3 (count (vals-of :view :as-reported)))))
       (testing "an amendment asked for by name gives only amendments"
         (is (= [[42905.0 "10-K/A"]] (vals-of :form "10-K/A"))))
-      (testing ":compustat keeps the first 10-K"
+      (testing ":reclassified keeps the first 10-K"
         (is (= #{[36537.0 "10-K"]}
-               (set (vals-of :view :compustat :as-of "2010-02-01"))
-               (set (vals-of :view :compustat))))))))
+               (set (vals-of :view :reclassified :as-of "2010-02-01"))
+               (set (vals-of :view :reclassified))))))))

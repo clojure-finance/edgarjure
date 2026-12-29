@@ -51,7 +51,7 @@
         (is (nil? (:match-rate result)))))))
 
 (deftest compare-to-benchmark-date-tolerance-test
-  ;; Compustat normalises datadate to calendar month-end; XBRL carries the
+  ;; Databases normalise period ends to calendar month-end; XBRL carries the
   ;; exact 52/53-week fiscal date (2015-09-30 vs Apple's 2015-09-26).
   (let [stmt (ds/->dataset
               [{:line-item "Revenue" :end "2015-09-26" :val 233715000000 :unit "USD"}

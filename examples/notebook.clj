@@ -38,7 +38,8 @@
 ;; The same underlying XBRL facts, in four layers of refinement. `:normalized`
 ;; (the default) maps variant tags to canonical labels and deduplicates
 ;; restatements; `:standardized` imputes missing line items from arithmetic
-;; identities; `:compustat` reclassifies toward Compustat definitions.
+;; identities; `:reclassified` puts the line items of all companies on one
+;; footing.
 ;; `:shape :wide` gives one row per fiscal year: the quarterly-footnote
 ;; figures a 10-K also carries stay in the long output (tagged by
 ;; `:duration-months`) and never displace the annual values.
@@ -54,11 +55,11 @@
      (take 3)
      (map #(select-keys % [:end :val :method :derived-from])))
 
-;; The Compustat view adds line items approximating Compustat's definitions —
-;; COGS with D&A stripped out, XSGA with R&D folded in, OIADP with special
-;; items added back — alongside the originals, each tagged with the rule
-;; that produced it:
-(->> (ds/rows (e/income "AAPL" :view :compustat) {:nil-missing? true})
+;; The reclassified view adds line items on one footing for all companies: cost
+;; of revenue with D&A stripped out, SG&A with R&D folded in, operating income
+;; with special items added back. They stand alongside the originals, each tagged
+;; with the rule that produced it:
+(->> (ds/rows (e/income "AAPL" :view :reclassified) {:nil-missing? true})
      (filter #(= :reclassified (:method %)))
      (take 6)
      (map #(select-keys % [:line-item :end :val :rule])))

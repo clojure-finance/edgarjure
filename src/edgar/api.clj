@@ -75,12 +75,12 @@
 
 (defn enable-fsds!
   "Enable the local SEC Financial Statement Data Sets quarter cache (off by
-   default). When enabled, the income statement's :view :compustat augments
+   default). When enabled, the income statement's :view :reclassified augments
    its reclassification with two things the companyfacts API cannot provide,
    per 10-K period: statement placement (does this filer present D&A as its
-   own income statement line? then COGS is not stripped) and extension-tag
-   operands (e.g. AMZN's Fulfillment / Technology & content lines, folded
-   into XSGA/XRD).
+   own income statement line? then its cost of revenue is not stripped) and
+   extension-tag operands (e.g. AMZN's Fulfillment / Technology & content lines, folded
+   into SG&A and R&D).
    Quarter zips (50-130 MB each) download on first use into :dir (default
    ~/.edgarjure/fsds) and are shared across all companies. FSDS operands
    apply to 10-K periods only: 10-Q queries never trigger quarter downloads
@@ -700,24 +700,23 @@
                  (10-KT, 10-QT, filed after a change of the fiscal year end)
      :shape    - :long (default) or :wide
      :view     - :normalized (default) | :as-reported | :standardized
-                 | :compustat
+                 | :reclassified
                  :as-reported = raw rows, no dedup or label mapping
                  (:as-of still applies);
                  :standardized = normalized plus line items imputed from
                  arithmetic identities (rows carry :method :derived);
-                 :compustat = standardized plus line items reclassified to
-                 approximate Compustat definitions (\"COGS (Compustat)\",
-                 \"XSGA (Compustat)\", \"OIADP (Compustat)\", ...; rows
-                 carry :method :reclassified and the :match-rate of their
-                 rule, which differs widely between items) - see
-                 (e/reclass-rules :income);
+                 :reclassified = standardized plus line items reclassified to
+                 one footing for all companies (\"Cost of Revenue (Reclassified)\",
+                 \"SG&A (Reclassified)\", \"Operating Income (Reclassified)\", ...; rows
+                 carry :method :reclassified and the :rule that made them)
+                 - see (e/reclass-rules :income);
                  10-K values are the first-reported ones, not the latest
                  restatement
      :industry - :standard | :bank | :insurance | :reit. Auto-detected from the
                  company's SIC code when omitted (banks/insurers/REITs get
-                 industry-specific concept chains). The :compustat rules only
+                 industry-specific concept chains). The :reclassified rules only
                  apply on :standard chains; for other industries
-                 :view :compustat equals :standardized with first-reported
+                 :view :reclassified equals :standardized with first-reported
                  10-K values
      :concepts - override the fallback chains with your own
                  [[label concept ...] ...] vectors (disables industry routing)
@@ -745,16 +744,22 @@
      :form  - \"10-K\" (default) or \"10-Q\"
      :shape - :long (default) or :wide
      :view  - :normalized (default) | :as-reported | :standardized
-              | :compustat
+              | :reclassified
               (:standardized imputes e.g. Total Liabilities, Total Equity
               = SE + NCI, and a derived-only \"Working Capital\" item;
-              :compustat adds reclassified items approximating Compustat
-              constructions: \"RE (Compustat)\" incl. AOCI,
-              \"DLC (Compustat)\"/\"DLTT (Compustat)\" incl. lease
-              obligations, \"MIB (Compustat)\"/\"MIBN (Compustat)\"
-              /\"MIBT (Compustat)\",
-              \"PSTK (Compustat)\", \"SEQ (Compustat)\"/\"CEQ (Compustat)\"
-              /\"TEQ (Compustat)\", \"RECT (Compustat)\", \"CHE (Compustat)\")
+              :reclassified adds items put together from the filer's parts:
+              \"Retained Earnings incl. AOCI (Reclassified)\",
+              \"Current Debt (Reclassified)\" and
+              \"Long-Term Debt (Reclassified)\" incl. lease obligations,
+              \"Redeemable Noncontrolling Interest (Reclassified)\",
+              \"Nonredeemable Noncontrolling Interest (Reclassified)\" and
+              \"Total Noncontrolling Interest (Reclassified)\",
+              \"Preferred Stock (Reclassified)\",
+              \"Stockholders Equity (Reclassified)\",
+              \"Common Equity (Reclassified)\",
+              \"Total Equity (Reclassified)\",
+              \"Receivables (Reclassified)\" and
+              \"Cash and Short-Term Investments (Reclassified)\")
      :concepts - override balance-sheet-concepts with your own
                [[label concept ...] ...] vectors
      :as-of - ISO date string \"YYYY-MM-DD\" (default nil).
@@ -772,9 +777,9 @@
      :form  - \"10-K\" (default) or \"10-Q\"
      :shape - :long (default) or :wide
      :view  - :normalized (default) | :as-reported | :standardized
-              | :compustat
+              | :reclassified
               (:standardized adds a derived \"Free Cash Flow\" line item and
-              imputes \"D&A\" from separately tagged components; :compustat
+              imputes \"D&A\" from separately tagged components; :reclassified
               has no cash flow rules and differs from :standardized only in
               keeping first-reported 10-K values)
      :concepts - override cash-flow-concepts with your own
@@ -799,7 +804,7 @@
      :form     - \"10-K\" (default) or \"10-Q\"
      :shape    - :long (default) or :wide
      :view     - :normalized (default) | :as-reported | :standardized
-                 | :compustat (income + balance sheet reclassification;
+                 | :reclassified (income + balance sheet reclassification;
                  first-reported 10-K values on all three statements)
      :industry - :standard | :bank | :insurance | :reit (income statement only)
      :as-of    - ISO date string \"YYYY-MM-DD\" (default nil).
@@ -822,13 +827,13 @@
    Margin, Effective Tax Rate, ROE, ROA, Asset Turnover, Current Ratio, Quick
    Ratio, Debt to Equity, Debt to Assets, Net Debt to EBITDA, Interest
    Coverage. What each is made of: (e/ratio-definitions).
-   The values are those first reported in the year's 10-K (:view :compustat),
+   The values are those first reported in the year's 10-K (:view :reclassified),
    so a ratio never uses a later restatement. Debt is long-term debt plus
-   debt in current liabilities, lease liabilities included (\"DLTT
-   (Compustat)\" + \"DLC (Compustat)\"); EBITDA is operating income plus
-   depreciation and amortization. ROE, ROA and Asset Turnover divide by the
-   average of the balances at the start and the end of the twelve months, so
-   they start in the second year. A ratio is left out when one of its parts
+   debt in current liabilities, lease liabilities included (\"Long-Term
+   Debt (Reclassified)\" + \"Current Debt (Reclassified)\"); EBITDA is operating
+   income plus depreciation and amortization. ROE, ROA and Asset Turnover
+   divide by the average of the balances at the start and the end of the
+   twelve months, so they start in the second year. A ratio is left out when one of its parts
    is missing or its denominator is zero or negative.
    Options:
      :form     - \"10-K\" (default): one period per fiscal year; \"10-Q\": one
@@ -900,19 +905,15 @@
   (financials/concepts-for statement :industry industry))
 
 (defn reclass-rules
-  "Return the reclassification ruleset used by :view :compustat for a
-   statement, as its full EDN map ({:ruleset :compustat :rules [...] ...}),
+  "Return the reclassification ruleset used by :view :reclassified for a
+   statement, as its full EDN map ({:ruleset :reclassified :rules [...] ...}),
    or nil when the statement has no rules (:income and :balance have rules;
-   :cash-flow has none). Most rules have a :match-rate {:rate :n}: how often
-   the rule's value was within 1% of Compustat's, in the :n company-years of
-   a sample in which the rule applied. :validation describes the sample and
-   has the rate per item under :targets, where the company-years without a
-   value count too. Statement rows carry the :rate of their rule as
-   :match-rate.
+   :cash-flow has none). A rule has an :id, the line item it makes (:target),
+   a :formula, optional :guards and :notes that say what it does; statement
+   rows carry the :id of their rule as :rule.
    Example:
      (e/reclass-rules :balance)
-     (:targets (:validation (e/reclass-rules :income)))
-     ;=> {\"OIADP (Compustat)\" {:rate 0.29 :n 5079 :no-value 721} ...}"
+     (map (juxt :id :target) (:rules (e/reclass-rules :income)))"
   [statement]
   (reclass/ruleset-for statement))
 

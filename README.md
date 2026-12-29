@@ -14,7 +14,7 @@ Pull a company's income statement in two lines. Screen an XBRL line item across 
 
 ## What You Can Do
 
-**Pull financial statements** — income statement, balance sheet, and cash flow, with automatic line-item resolution across different XBRL tags, restatement deduplication, and long or wide output. Four views per statement: as-reported, normalized (default), standardized — imputes missing line items from arithmetic identities (Gross Profit, Free Cash Flow, …) with full provenance — and compustat, which adds line items approximating Compustat item definitions on the income statement and balance sheet. Banks, insurers, and REITs automatically get industry-specific line items. Override the mappings for non-standard filers. For 10-Q data, quarterly and trailing-twelve-month values are derived automatically from YTD figures.
+**Pull financial statements** — income statement, balance sheet, and cash flow, with automatic line-item resolution across different XBRL tags, restatement deduplication, and long or wide output. Four views per statement: as-reported, normalized (default), standardized — imputes missing line items from arithmetic identities (Gross Profit, Free Cash Flow, …) with full provenance — and reclassified, which adds line items on one footing for all companies on the income statement and balance sheet (cost of revenue without D&A, SG&A with R&D, debt with lease liabilities). Banks, insurers, and REITs automatically get industry-specific line items. Override the mappings for non-standard filers. For 10-Q data, quarterly and trailing-twelve-month values are derived automatically from YTD figures.
 
 **Compute financial ratios** — margins, returns on equity and assets, liquidity, leverage and interest coverage per fiscal year, from the values each year's 10-K first reported, or per quarter over the last twelve months, with the numerator and denominator of every ratio beside it.
 
@@ -409,7 +409,7 @@ A 10-K also carries quarterly-footnote figures (e.g. fourth-quarter data sharing
 
 Fifteen ratios per fiscal year: Gross, Operating, EBITDA, Net and FCF Margin, Effective Tax Rate, ROE, ROA, Asset Turnover, Current and Quick Ratio, Debt to Equity, Debt to Assets, Net Debt to EBITDA and Interest Coverage. The long format has the two values each ratio was computed from, so that it can be checked against the filing.
 
-The values are those of `:view :compustat`: what the year's own 10-K reported, never a later restatement, so the ratio of a year is what a reader of that 10-K could compute. Debt is long-term debt plus debt in current liabilities, lease liabilities included (`"DLTT (Compustat)"` + `"DLC (Compustat)"`); EBITDA is operating income plus depreciation and amortization. ROE, ROA and Asset Turnover divide by the average of the opening and the closing balance, so they start in a company's second year. A ratio is left out when one of its parts is missing or its denominator is zero or negative: a return on negative equity says nothing. A fiscal year of other than twelve months (a transition period) has no ratios.
+The values are those of `:view :reclassified`: what the year's own 10-K reported, never a later restatement, so the ratio of a year is what a reader of that 10-K could compute. Debt is long-term debt plus debt in current liabilities, lease liabilities included (`"Long-Term Debt (Reclassified)"` + `"Current Debt (Reclassified)"`); EBITDA is operating income plus depreciation and amortization. ROE, ROA and Asset Turnover divide by the average of the opening and the closing balance, so they start in a company's second year. A ratio is left out when one of its parts is missing or its denominator is zero or negative: a return on negative equity says nothing. A fiscal year of other than twelve months (a transition period) has no ratios.
 
 With `:form "10-Q"` there is a period for every quarter end: income and cash flows are the sums of the last four quarters, balances those of the quarter end, averages those of the quarter end and the one a year before. The fiscal year ends among them have the same ratios as without the option. The quarters between come from the 10-Qs, each value in its latest version; `:as-of` gives what was known on a day.
 
@@ -421,7 +421,7 @@ For 10-Q queries on income statement and cash flow (flow variables), the long-fo
 
 > **Essential for backtesting and investment strategy research.**
 
-By default, financial statements return the latest restated values — suitable for current analysis but biased for historical backtests. The `:as-of` option restricts to filings submitted on or before a given date, giving you exactly what a market participant knew at that point. It applies to every view, `:as-reported` included. Restatements count from the day they are filed, also in an amendment: `:form "10-K"` reads 10-K/As too, and `"10-Q"` 10-Q/As (except annual statements under `:view :compustat`, which keep the first-reported values). The reports on a transition period, which a company files after changing the end of its fiscal year, are read in the same way: a 10-KT with `:form "10-K"`, a 10-QT with `"10-Q"`.
+By default, financial statements return the latest restated values — suitable for current analysis but biased for historical backtests. The `:as-of` option restricts to filings submitted on or before a given date, giving you exactly what a market participant knew at that point. It applies to every view, `:as-reported` included. Restatements count from the day they are filed, also in an amendment: `:form "10-K"` reads 10-K/As too, and `"10-Q"` 10-Q/As (except annual statements under `:view :reclassified`, which keep the first-reported values). The reports on a transition period, which a company files after changing the end of its fiscal year, are read in the same way: a 10-KT with `:form "10-K"`, a 10-QT with `"10-Q"`.
 
 ```clojure
 ;; Current (default): latest restated figures
@@ -442,7 +442,7 @@ By default, financial statements return the latest restated values — suitable 
 
 **Caveats:** Accounting standard changes (e.g., ASC 606) restate prior periods within the same filing — restrict your panel or model the structural break. Raw `e/facts` datasets are unfiltered; filter on `:filed` manually if needed. The `:filed` date is the SEC submission date, not the earnings announcement — add a few days buffer for tight event windows.
 
-### Four Views: As-Reported, Normalized, Standardized, Compustat
+### Four Views: As-Reported, Normalized, Standardized, Reclassified
 
 Every statement function takes a `:view` option exposing four layers of the same underlying XBRL facts:
 
@@ -450,21 +450,50 @@ Every statement function takes a `:view` option exposing four layers of the same
 (e/income "AAPL" :view :as-reported)   ; raw rows exactly as filed — no dedup, no mapping
 (e/income "AAPL")                      ; :normalized (default) — canonical labels + restatement dedup
 (e/income "AAPL" :view :standardized)  ; + missing line items imputed from arithmetic identities
-(e/income "AAPL" :view :compustat)     ; + line items approximating Compustat definitions
+(e/income "AAPL" :view :reclassified)  ; + line items on one footing for all companies
 ```
 
 The standardized view fills gaps commercial databases fill by hand: if a filer doesn't tag `GrossProfit`, it is derived as Revenue − Cost of Revenue; Total Liabilities from L&E − Equity; a `"Free Cash Flow"` line item (OCF − Capex) is added to the cash flow statement. Derived rows are fully auditable — they carry `:method :derived` and `:derived-from [operand labels]`, while reported rows carry `:method :direct`.
 
 Filers do not always use the same tag for total revenue: some have only a part of it, or a zero, under the usual one. In every view but `:as-reported`, `"Revenue"` is therefore checked against the filer's other revenue tags, gross profit, cost and operating income. When no tag can be right, the row is missing in the normalized view, and the standardized view derives it if it can.
 
-The Compustat view goes one step further: a data-driven reclassification rule engine (`edgar.reclass`, rules in `resources/edgar/reclass/`) adds line items that approximate Compustat's item definitions, alongside the originals. On the income statement: `"COGS (Compustat)"` (D&A stripped out, sourced from the cash-flow statement), `"XSGA (Compustat)"` (R&D folded in, with a component fallback for filers that tag S&M and G&A separately), `"OIADP (Compustat)"` (restructuring/impairment charges added back), plus `"DP (Compustat)"`, `"XOPR (Compustat)"`, `"OIBDP (Compustat)"`, `"Special Items (Compustat)"`, `"Revenue (Compustat)"` (net of excise taxes where the filer tags them, and the sales line rather than a revenue total that includes other income), `"Gross Profit (Compustat)"` (that revenue less Compustat COGS), and `"XRD (Compustat)"` (the reported R&D line; an extension-tag variant, e.g. AMZN's technology and content, needs FSDS — see below). On the balance sheet, rules build the analogous aggregates from the filer's tagged components: `"RE (Compustat)"` (retained earnings *including* accumulated OCI, as in Compustat's RE), `"DLC (Compustat)"` / `"DLTT (Compustat)"` (debt including finance-lease — and, post-ASC-842, operating-lease — obligations; for a company without a debt line of the usual tags, the sum of its convertible debt, credit lines, notes and lease liabilities), `"MIB (Compustat)"` / `"MIBN (Compustat)"` / `"MIBT (Compustat)"` (mezzanine redeemable vs equity-section noncontrolling interest, and their total), `"PSTK (Compustat)"` (preferred including mezzanine redeemable preferred), `"SEQ (Compustat)"`/`"CEQ (Compustat)"`/`"TEQ (Compustat)"`, `"RECT (Compustat)"` (total receivables incl. non-trade, tax refunds, contract assets and receivables from related parties), and `"CHE (Compustat)"` (cash + short-term investments). Presentation-specific rules cover filers with no cost-of-sales line (XOPR from the filer's total of costs and expenses or from operating income, COGS as what is left of it after XSGA), filers that tag their cost of sales as excluding depreciation (COGS as tagged) and integrated oil companies (exploration expense in XSGA; operating expenses and non-income taxes in COGS). On 10-K statements the view keeps each value as *first reported* by the fiscal year's own 10-K rather than the latest restatement, which is how Compustat's annual items behave empirically. Reclassified rows carry `:method :reclassified`, the `:rule` that produced them, its `:match-rate` (how often that rule was within 1% of Compustat on a sample of firms, see below) and `:derived-from`; inspect the active rules with `(e/reclass-rules :income)` or `(e/reclass-rules :balance)`. The income rules were fitted on the standard (industrial) chains and only apply there: for companies routed to bank, insurance, or REIT chains, `:view :compustat` on the income statement equals `:view :standardized`. How close the approximation gets is measured in [Validation against Compustat](#validation-against-compustat).
+The reclassified view goes one step further. Companies draw the lines of their statements differently: one has depreciation inside its cost of sales, another shows it separately; one has R&D within SG&A, another beside it. A rule engine (`edgar.reclass`, rules in `resources/edgar/reclass/`) adds line items that put them on one footing, alongside the originals.
 
-Two expense-classification questions cannot be answered from the companyfacts API at all: *where* a filer's D&A sits (own income-statement line, or embedded in COGS/SG&A?) and what its custom extension expense lines contain (Amazon's Fulfillment and Technology & content, which Compustat folds into XSGA/XRD). `(e/enable-fsds!)` turns on a local cache of the SEC's quarterly [Financial Statement Data Sets](https://www.sec.gov/data-research/sec-markets-data/financial-statement-data-sets) (downloaded on first use into `~/.edgarjure/fsds`, shared across all companies), and the `:compustat` income view then uses statement placement to guard the D&A strip and the R&D fold-in (R&D disclosed only in the notes already sits inside another expense line), and extension-tag values as reclassification operands (e.g. AMZN's technology line as `"XRD (Compustat)"`):
+| Income statement | What it is |
+|---|---|
+| `"Cost of Revenue (Reclassified)"` | without D&A (taken from the cash flow statement) |
+| `"SG&A (Reclassified)"` | with R&D, and put together from its components for filers that tag selling and administrative expense separately |
+| `"R&D Expense (Reclassified)"` | the reported R&D line; built from an extension tag, such as AMZN's technology and content, it needs FSDS (see below) |
+| `"D&A (Reclassified)"` | depreciation plus amortization of intangibles |
+| `"Operating Costs before D&A (Reclassified)"` | cost of revenue plus SG&A, or the filer's total of costs and expenses without D&A and special items |
+| `"Special Items (Reclassified)"` | restructuring, impairment, litigation and similar charges, as a negative number |
+| `"Operating Income (Reclassified)"` | with those charges added back, without gains on asset sales |
+| `"Operating Income before D&A (Reclassified)"` | the same plus D&A |
+| `"Revenue (Reclassified)"` | net of excise taxes where the filer tags them, and the sales line rather than a revenue total that includes other income |
+| `"Gross Profit (Reclassified)"` | that revenue less the reclassified cost of revenue |
+
+| Balance sheet | What it is |
+|---|---|
+| `"Current Debt (Reclassified)"`, `"Long-Term Debt (Reclassified)"` | with finance-lease and operating-lease liabilities; for a company without a debt line of the usual tags, the sum of its convertible debt, credit lines, notes and lease liabilities |
+| `"Receivables (Reclassified)"` | trade receivables with non-trade ones, tax refunds, contract assets and receivables from related parties |
+| `"Cash and Short-Term Investments (Reclassified)"` | cash plus short-term investments |
+| `"Retained Earnings incl. AOCI (Reclassified)"` | retained earnings plus accumulated other comprehensive income |
+| `"Preferred Stock (Reclassified)"` | with redeemable preferred stock that stands outside equity |
+| `"Stockholders Equity (Reclassified)"`, `"Common Equity (Reclassified)"`, `"Total Equity (Reclassified)"` | parent equity plus that redeemable preferred stock; the same without preferred stock; the same with noncontrolling interest |
+| `"Redeemable Noncontrolling Interest (Reclassified)"`, `"Nonredeemable Noncontrolling Interest (Reclassified)"`, `"Total Noncontrolling Interest (Reclassified)"` | outside equity, within equity, and both |
+
+Some rules are for certain presentations: filers with no cost-of-sales line (operating costs from the filer's total of costs and expenses or from operating income, cost of revenue as what is left of them after SG&A), filers that tag their cost of sales as excluding depreciation (taken as tagged) and integrated oil companies (exploration expense in SG&A; operating expenses and non-income taxes in cost of revenue). On 10-K statements the view keeps each value as *first reported* by the fiscal year's own 10-K rather than the latest restatement.
+
+Reclassified rows carry `:method :reclassified`, the `:rule` that produced them and `:derived-from`; inspect the rules, each with a note on what it does, with `(e/reclass-rules :income)` or `(e/reclass-rules :balance)`. The income rules only apply to the standard (industrial) chains: for companies routed to bank, insurance, or REIT chains, `:view :reclassified` on the income statement equals `:view :standardized` with first-reported 10-K values. The items are approximations: what a filing says only in its notes (how D&A splits between cost of revenue and SG&A, R&D embedded in cost of revenue, special items mentioned in the text) is not in the data, so check an item against the filing before you rely on it for a single company.
+
+> The rules of this view were developed with the help of licensed Compustat data and documentation; its values are computed only from public SEC filings. Compustat is a registered trademark of S&P Global Inc.; edgarjure is not affiliated with or endorsed by S&P Global, and the view is not a substitute for its data.
+
+Two expense-classification questions cannot be answered from the companyfacts API at all: *where* a filer's D&A sits (own income-statement line, or embedded in cost of revenue or SG&A?) and what its custom extension expense lines contain (Amazon's Fulfillment and Technology & content). `(e/enable-fsds!)` turns on a local cache of the SEC's quarterly [Financial Statement Data Sets](https://www.sec.gov/data-research/sec-markets-data/financial-statement-data-sets) (downloaded on first use into `~/.edgarjure/fsds`, shared across all companies), and the `:reclassified` income view then uses statement placement to guard the D&A strip and the R&D fold-in (R&D disclosed only in the notes already sits inside another expense line), and extension-tag values as reclassification operands (e.g. AMZN's technology line as `"R&D Expense (Reclassified)"`):
 
 ```clojure
 (e/enable-fsds!)                        ; opt-in; quarter files are 50-130 MB
-(e/income "AMZN" :view :compustat)      ; XSGA now includes Fulfillment + Technology,
-                                        ; XRD (Compustat) = the technology extension line
+(e/income "AMZN" :view :reclassified)   ; SG&A now includes Fulfillment + Technology,
+                                        ; R&D Expense (Reclassified) = the technology line
 (e/disable-fsds!)                       ; turn off (cached quarter files are kept)
 ```
 
@@ -497,11 +526,11 @@ edgar.financials/income-statement-concepts     ; standard chains as data
 (e/save-unmapped-concepts!)     ; persist to ~/.edgarjure/unmapped-concepts.edn
 (e/clear-unmapped-concepts!)    ; reset the in-memory registry
 
-;; Quantify agreement with a benchmark (Compustat extract, hand-collected)
+;; Quantify agreement with a benchmark of your own (database extract, hand-collected)
 (require '[edgar.validation :as validation])
 (validation/compare-to-benchmark "AAPL"
   [{:line-item "Revenue" :end "2023-09-30" :val 383285000000}]
-  :date-tolerance-days 10)   ; Compustat month-end vs exact 52/53-week dates
+  :date-tolerance-days 10)   ; month-end vs exact 52/53-week dates
 ;=> {:match-rate 1.0 :matched [...] :mismatched [] :missing []}
 ```
 
@@ -668,46 +697,6 @@ One row per executive and fiscal year of the Summary Compensation Table, with th
 ;; {:status :ok :path "..."} or {:status :skipped ...} or {:status :error ...}
 ```
 
-## Validation against Compustat
-
-How close is edgarjure to a commercial database? The method, item mappings, and per-context results are in `examples/compustat_validation.clj`; all rates are matches within 1% against a licensed Compustat sample.
-
-**Standardized view.** A 19-firm study (13 industrials/tech, 3 banks, 3 insurers) found annual core line items for FY2010–2015 match at **89.4%** overall (Total Assets 97.7%, Net Income 96.2%, Stockholders Equity 94.7%, Operating Cash Flow 93.2%), and quarterly derived values match Compustat's single-quarter items at **98.6%** (quarterly Total Assets 100%). Across ~45 line items on all three statements, the strongest secondary items are Total Liabilities & Equity (98.5%), Investing/Financing Cash Flow (96.2%), Goodwill (95.2%), derived Total Equity (94.7%) and Working Capital (90%). Expense-classification items (COGS, SG&A, R&D, Operating Income) match only ~15–18% as reported, because Compustat reclassifies them (e.g. D&A stripped out) — the gap the `:compustat` view addresses.
-
-**`:compustat` view.** Measured 2026-12-26 on the current rules against a current-vintage Compustat extract: 13 industrials (AAPL MSFT IBM INTC KO PEP PG WMT CAT CVX HON UPS CSCO), FY2009–2025, 221 firm-years, FSDS enabled. The 2026-10 rule additions were developed on this sample, so these are in-sample rates.
-
-- Income: Revenue **99%**, XRD **90%**, DP **80%**, XSGA **66%**, COGS **63%**, XOPR **63%**, Gross Profit 53%, OIADP 35%, OIBDP 30%. Reported separately (not among the 13): AMZN COGS 15/17, XSGA 17/17, XRD 17/17 (fulfillment and technology lines come from FSDS extension tags); GE's conglomerate format matches poorly.
-- Out of sample (2026-10-20): 60 randomly drawn US firms outside the sample above (non-financial, non-utility, assets ≥ $1B), FY2010–2015, point-in-time against a 2016-vintage Compustat extract (`:as-of "2016-08-30"`), 0.5.1 → 0.5.2 rules: Revenue **90%** (newly emitted), DP 65 → **73%**, XSGA 33 → **43%**, XOPR 30 → 36%, COGS 38 → 41%, Gross Profit 33 → 36%, OIBDP 25 → 27%, OIADP 25 → 26%, XRD 74 → 79%; balance sheet SEQ/CEQ/TEQ **97%**, RE **97%**, DLTT **87%**, CHE 79%, DLC 78%, RECT 73%. Excluding revenue, 205 firm-year items moved to a match and 22 away from one.
-- Out of sample (2026-12-26), for the rule that a restatement under another tag does not replace the first-reported value: 70 newly drawn US firms of the same kind, FY2009–2025, 906 firm-years, current vintage, without FSDS: Revenue 88 → **90%**, Pre-Tax Income 90 → 90%, Operating Cash Flow 95 → **96%**; 32 firm-year items moved to a match and 6 away from one.
-- The check of revenue against the rest of the filing (2026-12-26; all views but `:as-reported`), on 359 randomly drawn and large non-financial firms, FY2009–2025, 4,481 firm-years: 49 more match under `:compustat` and none fewer, and revenue that is off by more than a factor of 1.5 goes from 67 to 29 firm-years. The rule was developed on 290 of these firms; the 70 drawn last had few such cases (3 more match, none fewer). In the default view 58 more match and none fewer, and for 40 REITs 22 more.
-- Balance sheet: SEQ/CEQ/TEQ **98%**, RE **98%** (the raw retained-earnings tag: 12% — Compustat RE includes accumulated OCI), MIBN **96%**, MIBT 94%, DLTT **87%**, MIB **83%**, RECT 71%, CHE 69%, DLC 57%, PSTK 34%. Equity items hold up for banks and insurers too (RE, SEQ and TEQ 100%); classified-balance-sheet items (debt/receivables/cash buckets) do not apply to financial-format filers and REITs.
-- Excise taxes (MO, out of sample): Gross Profit 53%, Revenue (Compustat) 59%.
-- **Per rule** (2026-12-27): 484 randomly drawn US firms (non-financial, non-utility, assets ≥ $1B), periods ending 2009–2026, about 5,900 firm-years, current vintage, without FSDS. Every rule carries its own rate, and every reclassified row the rate of its rule, since the items differ widely: a `"SEQ (Compustat)"` value is right 95% of the time, an `"OIADP (Compustat)"` value 33%.
-
-  ```clojure
-  (->> (e/reclass-rules :income) :rules (map (juxt :id :match-rate)))
-  ;=> ([:dp-components {:rate 0.73, :n 3990}] [:dp-largest-tag {:rate 0.69, :n 1652}] ...)
-  (:targets (:validation (e/reclass-rules :income)))
-  ;=> {"DP (Compustat)" {:rate 0.68, :n 5945, :no-value 303}, ...}
-  (e/income "AAPL" :view :compustat)   ; column :match-rate, 0.33 on the OIADP rows
-  ```
-
-  A rule's `:rate` counts the `:n` firm-years in which that rule gave the value. The rate of an item under `:targets` counts every firm-year for which Compustat has a value, also the `:no-value` ones for which no rule applied (or the firm has no XBRL facts yet), so it is lower: Revenue 87%, XRD 79%, DP 68%, XOPR 44%, COGS 42%, XSGA 35%, Gross Profit 34%, OIADP and OIBDP 28%, Special Items 6%; CEQ 92%, TEQ 91%, SEQ 90%, RE 88%, MIBN 87%, MIBT 80%, DLTT 77%, CHE 73%, DLC 70%, MIB 63%, RECT 61%, PSTK 43%. The rules were written with a part of these firms in view; the 69 drawn last were measured before any rule had seen them (see below). The seven rules that need FSDS or apply to no firm of the sample have no rate.
-- Debt (2026-12-27, the first 415 of these firms, old rules → new): DLTT 67 → **77%**, DLC 58 → **70%**; 950 firm-years moved to a match and 2 away from one. Most of the gain is for companies without a debt line of the usual tags, whose DLTT and DLC are their lease liabilities, convertible notes and credit lines. On the 70 firms drawn last: DLTT 70 → 76%, DLC 58 → 66%. The 13 industrials above do not change.
-- Operating expenses and receivables (2026-12-27, the same 415 firms, old rules → new): XOPR 28 → **44%**, COGS 34 → **41%**, Gross Profit 28 → 33%, RECT 53 → **60%**; 1,961 firm-years moved to a match and 174 away from one. Most of the gain is for companies without a cost-of-revenue line (XOPR had no value in 1,660 of about 5,000 firm-years, now in 492): XOPR comes from the company's own total of costs and expenses, or from operating income, and COGS is what is left of it after XSGA. Receivables gain from contract assets, receivables from related parties and the tax refund beside a total. Out of sample, on 69 firms drawn afterwards: XOPR 28 → **42%**, COGS 40 → **46%**, Gross Profit 32 → 39%, RECT 60 → **68%**; 329 to a match, 22 away. The 13 industrials above hardly change (XOPR one firm-year fewer, RECT three more).
-
-Part of the gain comes from first-reported values: Compustat keeps what the fiscal year's own 10-K reported, while later 10-Ks restate comparatives, sometimes under another tag (revenue under ASC 606). The remainder is mostly footnote-level allocation that the companyfacts API doesn't carry (partial D&A splits between COGS and SG&A, R&D embedded in COGS, special items only visible in text). Per-share items need split-vintage alignment (AJEX).
-
-> **Disclaimer.** Compustat is a registered trademark of S&P Global Inc.
-> edgarjure is an independent open-source project with no affiliation to,
-> endorsement by, or reimplementation of S&P Global products. The
-> `:compustat` view is an *approximation* computed entirely from public SEC
-> filings, built by empirically comparing edgarjure's output against a
-> licensed Compustat sample — the match rates above quantify exactly how
-> close (and how far) that approximation is. It is not a reimplementation of,
-> or substitute for, licensed Compustat data, whose values rest on manual
-> analyst review that no automated mapping reproduces.
-
 ## Namespace Reference
 
 `edgar.core` (HTTP, caching, rate limiting) sits at the bottom; `edgar.company`, `edgar.filings`, and `edgar.filing` build on it, with extraction, tables, form parsers, and downloads on top of `edgar.filing`. `edgar.xbrl` feeds `edgar.financials` (which uses `edgar.reclass` and, when enabled, `edgar.fsds`) and `edgar.dataset`. `edgar.api` wraps all of them.
@@ -724,9 +713,9 @@ Part of the gain comes from first-reported values: Compustat keeps what the fisc
 | `edgar.download` | Bulk downloader — single company and batch, structured result envelopes |
 | `edgar.xbrl` | XBRL company-facts → `tech.ml.dataset` with labels; concept discovery; cross-sectional frames |
 | `edgar.financials` | Income statement, balance sheet, cash flow; four views; line-item resolution; imputation; industry routing; quarterly/LTM; `:as-of` |
-| `edgar.reclass` | Reclassification rule engine — EDN rulesets approximating Compustat item definitions (`:view :compustat`) |
+| `edgar.reclass` | Reclassification rule engine — EDN rulesets that put line items on one footing (`:view :reclassified`) |
 | `edgar.ratios` | Financial ratios per fiscal year or over the last twelve months, from the three statements (`e/ratios`) |
-| `edgar.validation` | Match-rate harness against benchmark datasets (Compustat extracts, hand-collected figures) |
+| `edgar.validation` | Compares statements with a benchmark of your own (database extracts, hand-collected figures) |
 | `edgar.fsds` | SEC Financial Statement Data Sets (DERA quarterly dumps) — download, load as datasets, placement/extension queries, the `e/enable-fsds!` cache |
 | `edgar.extract` | Item-section extraction (10-K, 10-Q, 8-K; HTML and plain text); batch mode |
 | `edgar.dataset` | Panel datasets, filing-list datasets, pivot helpers |
@@ -773,10 +762,10 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (443 tests, 2920 assertions, no network)
+# Run offline unit tests (442 tests, 2742 assertions, no network)
 clj -M:test
 
-# Run live integration tests (49 tests, 284 assertions; manual only, requires network)
+# Run live integration tests (48 tests, 280 assertions; manual only, requires network)
 clj -M:test-integration
 ```
 

@@ -1,6 +1,6 @@
 (ns edgar.validation
   "Validation harness — quantify how close edgarjure's statement output is to
-   a benchmark (Compustat/Capital IQ extract, hand-collected figures, academic
+   a benchmark of your own (a database extract, hand-collected figures, academic
    reconciliation datasets).
 
    Usage:
@@ -43,12 +43,12 @@
      :tolerance - relative tolerance for a match (default 0.01 = 1%)
      :value-key - which statement column to compare (default :val).
                   Use :val-q to validate single-quarter values from 10-Q data
-                  against quarterly benchmarks (e.g. Compustat SALEQ/NIQ).
+                  against quarterly benchmarks.
      :date-tolerance-days - allow the benchmark :end and the statement :end to
                   differ by up to this many days (default 0 = exact match).
                   Commercial databases normalise fiscal period ends to
                   calendar month-end while XBRL carries the exact 52/53-week
-                  date (e.g. Compustat 2015-09-30 vs Apple's 2015-09-26) —
+                  date (e.g. 2015-09-30 vs Apple's 2015-09-26) —
                   pass ~10 when validating against such sources. Exact date
                   matches always win; otherwise the closest date within
                   tolerance is used.

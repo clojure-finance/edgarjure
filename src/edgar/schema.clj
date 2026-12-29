@@ -110,8 +110,8 @@
    [:limit {:optional true} [:maybe NonNegInt]]])
 
 (def ViewKw
-  [:enum {:error/message "must be :as-reported, :normalized, :standardized or :compustat"}
-   :as-reported :normalized :standardized :compustat])
+  [:enum {:error/message "must be :as-reported, :normalized, :standardized or :reclassified"}
+   :as-reported :normalized :standardized :reclassified])
 
 (def IndustryKw
   [:enum {:error/message "must be :standard, :bank, :insurance or :reit"}

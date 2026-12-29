@@ -524,16 +524,6 @@
       (is (= #{"AAPL" "MSFT"} (set (ds/column d :ticker))))
       (is (every? #(<= (compare "2022-01-01" (str %)) 0) (ds/column d :end))))))
 
-(deftest match-rate-live-test
-  (testing "rows of :view :compustat carry the rate of their rule"
-    (let [rows (ds/rows (e/balance "AAPL" :view :compustat) {:nil-missing? true})
-          seq-row (first (filter #(= "SEQ (Compustat)" (:line-item %)) rows))
-          rule (first (filter #(= :seq (:id %)) (:rules (e/reclass-rules :balance))))]
-      (is (= :seq (:rule seq-row)))
-      (is (< 0.5 (:match-rate seq-row) 1.0))
-      (is (= (:rate (:match-rate rule)) (:match-rate seq-row)))
-      (is (every? #(nil? (:match-rate %)) (remove :rule rows))))))
-
 ;; ---------------------------------------------------------------------------
 ;; edgar.download
 ;; ---------------------------------------------------------------------------
@@ -597,7 +587,7 @@
       (finally (fs/delete-tree tmp)))))
 
 ;; ---------------------------------------------------------------------------
-;; Ratios, quarters of the Compustat view, items by the links of the contents
+;; Ratios, quarters of the reclassified view, items by the links of the contents
 ;; ---------------------------------------------------------------------------
 
 (deftest ratios-live-test
@@ -614,13 +604,13 @@
         (is (some #{"Debt to Equity"} (ds/column-names wide)))
         (is (< 10 (ds/row-count wide)))))))
 
-(deftest compustat-quarters-live-test
-  (testing "the second and third quarter have their own D&A, so DP and COGS are there"
-    (let [rows (ds/rows (e/income "AAPL" :form "10-Q" :view :compustat) {:nil-missing? true})
+(deftest reclassified-quarters-live-test
+  (testing "the second and third quarter have their own D&A, so D&A and cost of revenue are there"
+    (let [rows (ds/rows (e/income "AAPL" :form "10-Q" :view :reclassified) {:nil-missing? true})
           row (fn [li months] (first (filter #(and (= li (:line-item %)) (= "2025-06-28" (str (:end %)))
                                                    (= months (:duration-months %)))
                                              rows)))]
-      (doseq [li ["DP (Compustat)" "COGS (Compustat)" "Gross Profit (Compustat)" "OIBDP (Compustat)"]]
+      (doseq [li ["D&A (Reclassified)" "Cost of Revenue (Reclassified)" "Gross Profit (Reclassified)" "Operating Income before D&A (Reclassified)"]]
         (is (some? (:val (row li 3))) li)
         (is (= (:val (row li 3)) (:val-q (row li 9))) li)))))
 
