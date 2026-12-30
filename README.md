@@ -22,6 +22,8 @@ Pull a company's income statement in two lines. Screen an XBRL line item across 
 
 **Get XBRL financials as datasets** — company facts come as columnar datasets with human-readable labels. Discover available line items before querying. Build cross-sectional snapshots across all filers for a given period — useful for industry screens and peer comparisons.
 
+**Read every tagged number of a filing** — revenue by segment, product and country, debt by instrument, the tags a company defines for itself, the cover page: all facts of one filing with the axes they are broken down along.
+
 **Look up any public company** — by ticker or CIK, with structured metadata including SIC codes, fiscal year end, state of incorporation, and mailing addresses.
 
 **Query filing history** — filter by form type or date range, list everything filed on a given day, or run a full-text search. Pagination is automatic, even for filers with 10,000+ filings. Amendments are handled transparently.
@@ -32,7 +34,7 @@ Pull a company's income statement in two lines. Screen an XBRL line item across 
 
 **See what a mutual fund or ETF owns** — every position of its quarterly N-PORT portfolio, derivatives included, found by the fund's ticker.
 
-**Read executive pay and private placements** — the Summary Compensation Table of a proxy statement as a dataset, and Form D notices (venture rounds, private funds) as maps.
+**Read executive pay and private placements** — the Summary Compensation Table of a proxy statement and its pay-versus-performance table as datasets, and Form D notices (venture rounds, private funds) as maps.
 
 **Download in bulk** — single company or batch, with bounded parallelism, skip-existing, and structured result envelopes reporting success, skip, or error per filing.
 
@@ -372,6 +374,34 @@ Pre-2001 plain-text filings are parsed line by line (item headings such as `ITEM
 (e/frame "SharesOutstanding" "CY2023Q4I" :unit "shares")
 ```
 
+### The Facts of One Filing: Segments and Company Tags
+
+`e/facts` has one value per concept and period, and only for the standard tags. A filing says more: the same concept broken down along an axis (revenue by segment, product or country, debt by instrument), the tags a company defines for itself, and the data of its cover page. `e/filing-facts` reads all of it from the filing's XBRL instance document:
+
+```clojure
+(def f (e/filing "AAPL" :form "10-K"))
+
+(e/filing-facts f)                          ; every fact: 1,073 rows for this 10-K
+(e/filing-facts f :dimensions? false)       ; only the values of the whole company
+(e/filing-facts f :concept "RevenueFromContractWithCustomerExcludingAssessedTax"
+                  :axis "ProductOrServiceAxis")
+;=> | :taxonomy | :concept                     | :dimensions                                  | :unit | :start     | :end       | :val         | :decimals |
+;   | us-gaap   | RevenueFromContractWith...   | {"srt:ProductOrServiceAxis" "aapl:IPhoneMember"} | USD   | 2025-09-28 | 2026-09-26 | 254098000000 | -6        |
+;   | us-gaap   | RevenueFromContractWith...   | {"srt:ProductOrServiceAxis" "aapl:MacMember"}    | USD   | 2025-09-28 | 2026-09-26 | 37929000000  | -6        | ...
+
+(e/filing-facts f :concept "OperatingIncomeLoss" :axis "StatementBusinessSegmentsAxis")  ; by segment
+(e/filing-facts (e/filing "TSM" :form "20-F") :concept "Revenue" :axis "MajorCustomersAxis")
+```
+
+Columns: `:taxonomy` (the prefix of the concept: `"us-gaap"`, `"ifrs-full"`, `"dei"` for the cover page, or the company's own such as `"aapl"`), `:concept`, `:dimensions` (a map from axis to member, with the names of the filing; `{}` for a value of the whole company), `:unit` (as in `e/facts`), `:start` and `:end`, `:val` for numbers, `:text` for other facts, and `:decimals` (how exact the value is: `-6` means rounded to millions). The facts come in the order of the filing, with the comparative figures of earlier periods among them.
+
+- `:concept` and `:axis` take one name or several; an axis may be given with or without its prefix.
+- `:text-blocks? true` adds the notes and tables that are tagged as a whole (concepts that end in `TextBlock`), as readable text under `:text`.
+- It works for every filing with XBRL: 10-K and 10-Q since 2009 to 2011, 20-F and 40-F, 8-K cover pages, proxy statements since 2023. A filing without XBRL gives an empty dataset.
+- A filing states many figures more than once; each is one row here, the most exact one.
+
+Checked against `e/facts` on 48 annual and quarterly reports of 16 companies from 2010 to 2026: of the 29,795 values the company-facts endpoint has for these filings, 29,708 are here with the same number. Of the others, 78 are values a filing states for a single day, which the endpoint gives as a point in time and the filing as a period that starts and ends that day, and 9 are par values of a few millionths of a dollar that the endpoint rounds.
+
 ### Financial Statements
 
 Income statement, balance sheet, and cash flow — with automatic line-item resolution, restatement deduplication, and duration/instant filtering built in.
@@ -698,6 +728,15 @@ The full list of keys is in the docstring of `edgar.forms.formd/parse-formd`. `:
 ;   |  Tim Cook | Chief Executive Officer |  2024 | 3000000 |      58088946 |              12000000 | 1520856 | 74609802 |      true | ...
 ```
 
+```clojure
+(e/pay-vs-performance (e/filing "AAPL" :form "DEF 14A"))
+;=> |       :end |     :peo | :peo-total | :peo-actually-paid | :neo-average-total |   :tsr | :peer-tsr |  :net-income | ...
+;   | 2025-09-27 | Mr. Cook |   74294811 |          108423733 |           23812358 | 233.88 |    279.51 | 112010000000 |
+;   | 2024-09-28 | Mr. Cook |   74609802 |          168980568 |           27178896 | 207.59 |    206.32 |  93736000000 | ...
+```
+
+`e/pay-vs-performance` gives the pay-versus-performance table that proxy statements have since 2023: for each of up to five fiscal years the total pay of the chief executive (`:peo-total`), the "compensation actually paid" (`:peo-actually-paid`, the total with stock and option awards at their value of the year), the averages of both for the other named executives, the return of the stock and of the peer group (`:tsr`, `:peer-tsr`: the value of 100 dollars put in at the start of the table's first year), `:net-income`, and the measure the company picked as the most important one for its pay (`:measure-name`, `:measure`). This table is tagged in XBRL, so it is read exactly; a year with two chief executives has a row for each. Of 60 random proxy statements of spring 2026, 50 have the table (the others are funds and trusts), with 268 rows, and 259 of them name the chief executive (two filings tag no name). `e/obj` of a proxy statement has the same dataset under `:pay-versus-performance`.
+
 One row per executive and fiscal year of the Summary Compensation Table, with the columns `:name :position :year :salary :bonus :stock-awards :option-awards :non-equity-incentive :pension-change :other :total :adds-up?`. `e/exec-comp` takes any filing, so it also reads a 10-K that has the table in its Item 11; `e/obj` of a proxy statement gives the same dataset under `:executive-compensation`. The table is plain HTML and every company lays it out in its own way, so each row says in `:adds-up?` whether its parts sum to the total. In 355 random proxy statements of 2008 to 2026 it was found in 286 of the 290 that mention one, and 98% of the 2,894 rows add up (the same on the half that was not looked at while writing the parser; most of the others are slips in the filings). For the 76 of them that tag the pay of the chief executive in XBRL (since 2023), the total of the table is that of the tag in 74, and the other two tag another number than their table shows. Tables set in plain text are not read.
 
 ### Bulk Downloads
@@ -734,6 +773,7 @@ One row per executive and fiscal year of the Summary Compensation Table, with th
 | `edgar.funds` | Mutual funds and ETFs: ticker → series, filings of one fund (`e/fund`, `e/fund-filings`) |
 | `edgar.download` | Bulk downloader — single company and batch, structured result envelopes |
 | `edgar.xbrl` | XBRL company-facts → `tech.ml.dataset` with labels; concept discovery; cross-sectional frames |
+| `edgar.instance` | The facts of one filing from its XBRL instance document, with dimensions and company tags (`e/filing-facts`) |
 | `edgar.financials` | Income statement, balance sheet, cash flow; four views; line-item resolution; imputation; industry routing; quarterly/LTM; `:as-of` |
 | `edgar.reclass` | Reclassification rule engine — EDN rulesets that put line items on one footing (`:view :reclassified`) |
 | `edgar.ratios` | Financial ratios per fiscal year or over the last twelve months, from the three statements (`e/ratios`) |
@@ -748,7 +788,7 @@ One row per executive and fiscal year of the Summary Compensation Table, with th
 | `edgar.forms.schedule13` | Schedule 13D/13G parser (>5% beneficial ownership, XML era Dec 2024+) |
 | `edgar.forms.nport` | NPORT-P parser (portfolio of a mutual fund or ETF) |
 | `edgar.forms.formd` | Form D parser (private placements, since 2009) |
-| `edgar.forms.def14a` | Executive pay from proxy statements (`e/exec-comp`) |
+| `edgar.forms.def14a` | Executive pay from proxy statements (`e/exec-comp`, `e/pay-vs-performance`) |
 | `edgar.forms.xml` | Shared XML helpers for the form parsers (namespace-prefix-tolerant tag matching; external entities disabled) |
 | `edgar.pages` | Internal: printed page numbers and page references of filings, for `e/items` — not a public API |
 | `edgar.references` | Internal: items whose text is in another document or place of the filing, and the MD&A there, for `e/items` — not a public API |
@@ -784,10 +824,10 @@ Disk entries expire after 24 hours for JSON endpoints and the daily-changing ful
 # Start REPL (random port, written to .nrepl-port)
 clj -M:nrepl
 
-# Run offline unit tests (442 tests, 2749 assertions, no network)
+# Run offline unit tests (451 tests, 2866 assertions, no network)
 clj -M:test
 
-# Run live integration tests (48 tests, 280 assertions; manual only, requires network)
+# Run live integration tests (51 tests, 315 assertions; manual only, requires network)
 clj -M:test-integration
 ```
 

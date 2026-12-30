@@ -12,10 +12,15 @@
 (deftest real-table-test
   ;; Apple, proxy statement of January 2026 (0001308179-26-000008), the table
   ;; without its styles
-  (with-redefs [filing/filing-html (fn [_] (slurp (io/resource "fixtures/aapl_def14a_pay.html")))]
-    (let [{:keys [form executive-compensation]} (filing/filing-obj {:form "DEF 14A"})
+  (with-redefs [filing/filing-html (fn [_] (slurp (io/resource "fixtures/aapl_def14a_pay.html")))
+                filing/filing-xbrl-docs (fn [_] [{:name "aapl014016-def14a_htm.xml" :type "XML"}])
+                filing/filing-document (fn [_ _ & _]
+                                         (slurp (io/resource "fixtures/aapl_def14a_instance.xml")))]
+    (let [{:keys [form executive-compensation pay-versus-performance]}
+          (filing/filing-obj {:form "DEF 14A" :accessionNumber "0001308179-26-000008"})
           rs (ds/rows executive-compensation {:nil-missing? true})]
       (is (= "DEF 14A" form))
+      (is (= 5 (ds/row-count pay-versus-performance)))
       (is (= [:name :position :year :salary :bonus :stock-awards :option-awards
               :non-equity-incentive :pension-change :other :total :adds-up?]
              (ds/column-names executive-compensation)))
@@ -128,3 +133,95 @@
   (is (nil? (rows (table (tr "Name" "Fees Earned" "Total") (tr "Jane Doe" "10,000" "10,000")))) "directors")
   (is (nil? (rows "Summary Compensation Table in plain text")))
   (is (nil? (def14a/summary-compensation nil))))
+
+;;; ---------------------------------------------------------------------------
+;;; Pay versus performance
+;;; ---------------------------------------------------------------------------
+
+(defn- pay-rows
+  "The rows of pay-versus-performance for an instance document among the
+   fixtures."
+  [fixture]
+  (with-redefs [filing/filing-xbrl-docs (fn [_] [{:name "proxy_htm.xml" :type "XML"}])
+                filing/filing-document (fn [_ _ & _] (slurp (io/resource (str "fixtures/" fixture))))]
+    (let [d (def14a/pay-versus-performance {:accessionNumber "x"})]
+      ;; a column of amounts with and without cents is one of doubles
+      [(ds/column-names d)
+       (mapv #(update-vals % (fn [v] (if (number? v) (double v) v)))
+             (ds/rows d {:nil-missing? true}))])))
+
+(deftest pay-versus-performance-test
+  (testing "Apple, proxy statement of January 2026: five years, one chief executive"
+    ;; the pay-versus-performance facts of the instance the SEC extracted
+    (let [[columns rows] (pay-rows "aapl_def14a_instance.xml")]
+      (is (= [:start :end :peo :peo-total :peo-actually-paid :neo-average-total
+              :neo-average-actually-paid :tsr :peer-tsr :net-income :measure-name :measure]
+             columns))
+      (is (= ["2025-09-27" "2024-09-28" "2023-09-30" "2022-09-24" "2021-09-25"] (map :end rows)))
+      (is (= {:start "2024-09-29" :end "2025-09-27" :peo "Mr. Cook" :peo-total 74294811.0
+              :peo-actually-paid 108423733.0 :neo-average-total 23812358.0
+              :neo-average-actually-paid 34125743.0 :tsr 233.88 :peer-tsr 279.51
+              :net-income 112010000000.0 :measure-name "Net Sales" :measure 416161000000.0}
+             (first rows)))
+      (is (= #{"Mr. Cook"} (set (map :peo rows)))
+          "not the other executives, whom the filing names under the same concept")
+      (is (= [131.69 135.59 155.24 207.59 233.88] (reverse (map :tsr rows))))))
+  (testing "Primo Brands, proxy statement of 2026 (0001140361-26-009985): two chief executives in a year"
+    (let [[_ rows] (pay-rows "primo_def14a_instance.xml")]
+      (is (= [["2025-12-31" "Mr. Rietbroek" 6590162.0 -4592853.0]
+              ["2025-12-31" "Mr. Foss" 14908092.0 16071378.0]
+              ["2024-12-31" "Mr. Rietbroek" 25990984.0 29930013.0]]
+             (map (juxt :end :peo :peo-total :peo-actually-paid) rows))
+          "a row for each, named after the member the pay is tagged with")
+      (is (= [[2223162.0 65.43 96.13 75600000.0] [2223162.0 65.43 96.13 75600000.0]
+              [5650276.0 121.05 94.56 -12600000.0]]
+             (map (juxt :neo-average-total :tsr :peer-tsr :net-income) rows))
+          "what holds for the company stands in both rows; the profit is the one the filing tags")
+      (is (= #{"Adjusted EBITDA"} (set (map :measure-name rows))))))
+  (testing "a filing without the tags, or without XBRL"
+    (with-redefs [filing/filing-xbrl-docs (fn [_] [])]
+      (is (zero? (ds/row-count (def14a/pay-versus-performance {:accessionNumber "x"})))))
+    (with-redefs [filing/filing-xbrl-docs (fn [_] [{:name "proxy_htm.xml" :type "XML"}])
+                  filing/filing-document (fn [_ _ & _] (slurp (io/resource "fixtures/aapl_10k_instance.xml")))]
+      (is (zero? (ds/row-count (def14a/pay-versus-performance {:accessionNumber "x"})))))))
+
+(deftest chief-names-test
+  (let [rows #'def14a/performance-rows
+        fact (fn [concept value & {:keys [dimensions start end]
+                                   :or {dimensions {} start "2025-01-01" end "2025-12-31"}}]
+               (merge {:taxonomy "ecd" :concept concept :dimensions dimensions :start start :end end
+                       :val nil :text nil}
+                      (if (string? value) {:text value} {:val value})))
+        person (fn [member] {"ecd:IndividualAxis" member})]
+    (testing "one name in the filing, stated for the latest year only: it holds for every year"
+      (is (= ["Ms. Reyes" "Ms. Reyes"]
+             (map :peo (rows [(fact "PeoTotalCompAmt" 10)
+                              (fact "PeoName" "Ms.  Reyes")
+                              (fact "PeoTotalCompAmt" 9 :start "2024-01-01" :end "2024-12-31")])))))
+    (testing "names stated up to the day each one left: those within the year"
+      (is (= ["Ann Ito, Mr. Okafor" "Ann Ito"]
+             (map :peo (rows [(fact "PeoTotalCompAmt" 10)
+                              (fact "PeoName" "Ann Ito" :end "2025-04-30")
+                              (fact "PeoName" "Mr. Okafor")
+                              (fact "PeoName" "Ann Ito" :end "2024-12-31")
+                              (fact "PeoTotalCompAmt" 9 :start "2024-01-01" :end "2024-12-31")])))))
+    (testing "pay per person: the name tagged for the member, else the words of the member"
+      (is (= [["Dana Whitfield" 7] ["Luis J. Ortega" 5]]
+             (map (juxt :peo :peo-total)
+                  (rows [(fact "PeoTotalCompAmt" 7 :dimensions (person "co:WhitfieldMember"))
+                         (fact "PeoTotalCompAmt" 5 :dimensions (person "co:LuisJ.OrtegaMember"))
+                         (fact "PeoTotalCompAmt" 0 :dimensions (person "co:FormerChiefMember"))
+                         (fact "PeoName" "Dana Whitfield"
+                               :dimensions (merge (person "co:WhitfieldMember")
+                                                  {"ecd:ExecutiveCategoryAxis" "ecd:PeoMember"}))
+                         (fact "PeoName" "Sam Finance"
+                               :dimensions (merge (person "co:FinanceMember")
+                                                  {"ecd:ExecutiveCategoryAxis" "ecd:NonPeoNeoMember"}))])))
+          "a person without pay in the year has no row"))
+    (testing "a pay stated with and without the person is one row"
+      (is (= [["Kim Sato" 12]]
+             (map (juxt :peo :peo-total)
+                  (rows [(fact "PeoTotalCompAmt" 12)
+                         (fact "PeoTotalCompAmt" 12 :dimensions (person "co:KimSatoMember"))])))))
+    (testing "no name tagged at all"
+      (is (= [nil] (map :peo (rows [(fact "PeoTotalCompAmt" 3)])))))))

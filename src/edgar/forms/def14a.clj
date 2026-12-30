@@ -14,6 +14,7 @@
   (:require [clojure.string :as str]
             [clojure.walk :as walk]
             [edgar.filing :as filing]
+            [edgar.instance :as instance]
             [edgar.tables :as tables]
             [edgar.text :as text]
             [hickory.select :as sel]
@@ -405,12 +406,170 @@
   [filing]
   (summary-compensation (filing/filing-html filing)))
 
+;;; ---------------------------------------------------------------------------
+;;; Pay versus performance
+;;; ---------------------------------------------------------------------------
+
+(def ^:private pay-columns
+  "The columns of pay-versus-performance, with the concept of each amount
+   (taxonomy ecd; the net income is a us-gaap or ifrs-full fact, the first
+   of the concepts listed that the filing has)."
+  [[:peo-total "PeoTotalCompAmt"]
+   [:peo-actually-paid "PeoActuallyPaidCompAmt"]
+   [:neo-average-total "NonPeoNeoAvgTotalCompAmt"]
+   [:neo-average-actually-paid "NonPeoNeoAvgCompActuallyPaidAmt"]
+   [:tsr "TotalShareholderRtnAmt"]
+   [:peer-tsr "PeerGroupTotalShareholderRtnAmt"]
+   [:net-income "NetIncomeLoss" "ProfitLoss" "IncomeLossFromContinuingOperations"]
+   [:measure "CoSelectedMeasureAmt"]])
+
+(defn- member-of
+  "The member a fact has on an axis, both named without prefix
+   (\"IndividualAxis\"), or nil."
+  [fact axis]
+  (some (fn [[k v]] (when (str/ends-with? k (str ":" axis)) v))
+        (:dimensions fact)))
+
+(defn- spaced
+  "A name on one line, white space of any kind as one space, the no-break
+   space included; nil stays nil."
+  [s]
+  (some-> s (str/replace #"[\s\u00a0]+" " ") str/trim))
+
+(defn- member-words
+  "The words run together in the name of a member: \"co:JamesM.BurkeMember\"
+   -> \"James M. Burke\"."
+  [member]
+  (-> (str member)
+      (str/replace #"^.*:" "")
+      (str/replace #"Member$" "")
+      (str/replace #"(?<=[a-z.])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])" " ")
+      str/trim))
+
+(defn- chief-names
+  "The names a proxy statement gives its chief executives, as [{:member :end
+   :name}]: :member when the name is tagged for one person on the axis of
+   individuals, :end the end of the period it is stated for. Some filings name
+   the other executives under the same concept, marked on the axis of
+   categories; those are left out."
+  [facts]
+  (for [fact facts
+        :let [category (member-of fact "ExecutiveCategoryAxis")]
+        :when (and (= "PeoName" (:concept fact)) (:text fact)
+                   (or (nil? category) (str/ends-with? category ":PeoMember")))]
+    {:member (member-of fact "IndividualAxis") :end (:end fact) :name (spaced (:text fact))}))
+
+(defn- chief-name
+  "The name for one row. A person on the axis of individuals: the name tagged
+   for that member, else one whose last word is part of the member's name
+   (\"Mr. Foss\" for co:MrFossMember), else the words of the member's name.
+   Without a person: the names stated for a period that ends within the year,
+   else the name of the filing if it has only one."
+  [names individual start end]
+  (if individual
+    (or (some #(when (= individual (:member %)) (:name %)) names)
+        (let [member (str/lower-case individual)]
+          (some (fn [{:keys [name]}]
+                  (let [word (some-> (re-seq #"\p{L}{3,}" name) last str/lower-case)]
+                    (when (and word (str/includes? member word)) name)))
+                names))
+        (member-words individual))
+    (let [within (distinct (for [n names
+                                 :when (and (:end n) (pos? (compare (:end n) start))
+                                            (not (pos? (compare (:end n) end))))]
+                             (:name n)))
+          all (distinct (map :name names))]
+      (cond
+        (seq within) (str/join ", " within)
+        (= 1 (count all)) (first all)))))
+
+(defn- performance-rows
+  "The rows of pay-versus-performance from the facts of a proxy statement. A
+   company with several chief executives in the years of the table tags the
+   pay of each under a member of the axis of individuals, for every year: a
+   row per person and year, without those of a year the person was not paid
+   in. A filing that states a pay both ways has it once."
+  [facts]
+  (let [measure-name (some #(when (= "CoSelectedMeasureName" (:concept %)) (spaced (:text %)))
+                           facts)
+        names (chief-names facts)]
+    (for [[[start end] year] (->> facts
+                                  (filter :start)
+                                  (group-by (juxt :start :end))
+                                  (sort-by (comp second key) #(compare %2 %1)))
+          :when (some #(= "PeoTotalCompAmt" (:concept %)) year)
+          :let [value (fn [concepts individual]
+                        (some (fn [concept]
+                                (some (fn [fact]
+                                        (when (and (= concept (:concept fact))
+                                                   (= individual (member-of fact "IndividualAxis"))
+                                                   (every? #(str/ends-with? % ":IndividualAxis")
+                                                           (keys (:dimensions fact))))
+                                          (:val fact)))
+                                      year))
+                              concepts))
+                individuals (distinct (for [fact year
+                                            :when (= "PeoTotalCompAmt" (:concept fact))]
+                                        (member-of fact "IndividualAxis")))
+                rows (for [individual individuals]
+                       (into {:start start :end end :individual individual
+                              :peo (chief-name names individual start end)
+                              :measure-name measure-name}
+                             (for [[column & concepts] pay-columns]
+                               [column (or (value concepts individual) (value concepts nil))])))
+                paid? #(some-> (:peo-total %) double pos?)
+                stated-twice? (fn [row]
+                                (and (nil? (:individual row))
+                                     (some #(and (:individual %) (= (:peo-total %) (:peo-total row)))
+                                           rows)))]
+          row rows
+          :when (and (not (stated-twice? row))
+                     (or (paid? row) (not-any? paid? rows)))]
+      (dissoc row :individual))))
+
+(defn pay-versus-performance
+  "The pay-versus-performance table of a proxy statement as a dataset, one row
+   per fiscal year, newest first: the pay of the chief executive and of the
+   other named executives beside the return of the stock and the profit of
+   the company. Proxy statements have this table since 2023 (for fiscal years
+   that end after December 15, 2022), with up to five years in it, and tag it
+   in XBRL; an empty dataset for a filing without the tags.
+
+   Columns, pay in whole US dollars:
+     :start :end        the fiscal year
+     :peo               name of the chief executive (principal executive
+                        officer), as the filing writes it; a year with two
+                        of them has a row for each
+     :peo-total         total of the Summary Compensation Table
+     :peo-actually-paid \"compensation actually paid\": the total with stock
+                        and option awards at their value of the year (what
+                        was granted, plus the change in value of what was
+                        outstanding)
+     :neo-average-total :neo-average-actually-paid
+                        the same for the other named executives, on average
+     :tsr :peer-tsr     value at the end of the year of 100 dollars put into
+                        the stock, and into the peer group, at the start of
+                        the table's first year
+     :net-income        of the company
+     :measure-name :measure
+                        the measure the company itself picked as the most
+                        important one for its pay, and its value"
+  [filing]
+  (let [rows (performance-rows (ds/rows (instance/filing-facts filing) {:nil-missing? true}))]
+    (cond-> (ds/->dataset (vec rows) {:dataset-name (str (:accessionNumber filing)
+                                                         " pay versus performance")})
+      (seq rows) (ds/select-columns [:start :end :peo :peo-total :peo-actually-paid
+                                     :neo-average-total :neo-average-actually-paid
+                                     :tsr :peer-tsr :net-income :measure-name :measure]))))
+
 (defn parse-def14a
-  "Parse a proxy statement into {:form :executive-compensation}, see
-   executive-compensation."
+  "Parse a proxy statement into {:form :executive-compensation
+   :pay-versus-performance}, see executive-compensation and
+   pay-versus-performance."
   [filing]
   {:form (:form filing)
-   :executive-compensation (executive-compensation filing)})
+   :executive-compensation (executive-compensation filing)
+   :pay-versus-performance (pay-versus-performance filing)})
 
 (doseq [form-type ["DEF 14A" "DEFR14A"]]
   (defmethod filing/filing-obj form-type [filing]

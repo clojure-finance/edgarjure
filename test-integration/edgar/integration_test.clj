@@ -666,3 +666,80 @@
       (is (< (* 3 (ends years)) (ends quarters)))
       (is (every? (fn [[k v]] (= v (quarters k))) years)))
     (is (< 0.6 (quarters ["2024-12-31" "Gross Margin"]) 0.75))))
+
+(deftest foreign-filers-live-test
+  (let [year (fn [d end] (first (filter #(= end (:end %)) (ds/rows d {:nil-missing? true}))))]
+    (testing "IFRS on Form 20-F, in the company's own currency"
+      (let [tsm (year (e/income "TSM" :shape :wide) "2024-12-31")]
+        (is (< 2.8e12 (tsm "Revenue") 3.0e12) "New Taiwan dollars")
+        (is (< 8.0e10 (tsm "Revenue (USD)") 9.5e10) "the translation is a column of its own")
+        (is (< 1.1e12 (tsm "Net Income") 1.2e12)))
+      (let [sap (year (e/balance "SAP" :shape :wide :view :reclassified) "2024-12-31")]
+        (is (== (sap "Total Assets") (sap "Total Liabilities and Equity")))
+        (is (< 7.0e10 (sap "Total Assets") 7.8e10))
+        (is (< (sap "Long-Term Debt") (sap "Long-Term Debt (Reclassified)")) "with the leases of IFRS 16")))
+    (testing "the forms by name give the same statement"
+      (is (= (ds/rows (e/income "SAP")) (ds/rows (e/income "SAP" :form "20-F")))))
+    (testing "US GAAP on Form 20-F"
+      (is (< 9.0e11 ((year (e/income "BABA" :shape :wide) "2025-03-31") "Revenue") 1.1e12)))
+    (testing "a bank on Form 40-F gets bank lines"
+      (let [ry (year (e/income "RY" :shape :wide) "2024-10-31")]
+        (is (< 9.0e10 (ry "Interest Income") 1.2e11))
+        (is (< 1.5e10 (ry "Net Income") 1.7e10))))
+    (testing "one statement over a change of accounting standard"
+      (let [rows (filter #(= "Revenue" (:line-item %)) (ds/rows (e/income "TM") {:nil-missing? true}))
+            taxonomy-of (fn [end] (:taxonomy (first (filter #(and (= end (:end %)) (= "JPY" (:unit %))) rows))))]
+        (is (= "us-gaap" (taxonomy-of "2019-03-31")))
+        (is (= "ifrs-full" (taxonomy-of "2023-03-31")))))
+    (testing "ratios, and a panel of a domestic and a foreign company"
+      (let [margin (into {} (map (juxt (juxt :end :ratio) :val)) (ds/rows (e/ratios "NVO")))]
+        (is (< 0.8 (margin ["2024-12-31" "Gross Margin"]) 0.9)))
+      (is (= #{"AAPL" "TSM"}
+             (set (ds/column (e/panel ["AAPL" "TSM"] :concept "Assets" :start-date "2023-01-01") :ticker)))))))
+
+(deftest filing-facts-live-test
+  (let [facts (e/filing-facts *aapl-10k*)
+        rows (ds/rows facts {:nil-missing? true})
+        year (:reportDate *aapl-10k*)
+        revenue (filter #(and (= "RevenueFromContractWithCustomerExcludingAssessedTax" (:concept %))
+                              (= year (:end %)))
+                        rows)
+        total (:val (first (filter (comp empty? :dimensions) revenue)))
+        by-axis (fn [axis] (keep #(when (get (:dimensions %) axis) (:val %)) revenue))]
+    (is (< 800 (count rows)))
+    (testing "the totals are those of the company-facts endpoint"
+      (let [fact (first (ds/rows (e/facts "AAPL" :concept "Assets" :form "10-K" :limit 1)))]
+        (is (some #(and (= "Assets" (:concept %)) (empty? (:dimensions %))
+                        (= (:end fact) (:end %)) (== (:val fact) (:val %)))
+                  rows))))
+    (testing "the segments add up to the total"
+      (is (< 3.5e11 total))
+      (is (<= 4 (count (by-axis "us-gaap:StatementBusinessSegmentsAxis"))))
+      (is (== total (reduce + (by-axis "us-gaap:StatementBusinessSegmentsAxis")))))
+    (testing "the company's own tags and the cover page"
+      (is (some #(= "aapl" (:taxonomy %)) rows))
+      (is (= ["Apple Inc."] (map :text (filter #(= "EntityRegistrantName" (:concept %)) rows)))))
+    (testing "options"
+      (is (every? (comp empty? :dimensions)
+                  (ds/rows (e/filing-facts *aapl-10k* :dimensions? false) {:nil-missing? true})))
+      (is (< (count rows) (ds/row-count (e/filing-facts *aapl-10k* :text-blocks? true)))))
+    (testing "an instance exhibit of 2010, a filing without XBRL"
+      (let [old (first (e/filings "MSFT" :form "10-K" :start-date "2010-01-01" :end-date "2010-12-31"))]
+        (is (< 1000 (ds/row-count (e/filing-facts old)))))
+      (let [older (first (e/filings "AAPL" :form "10-K" :start-date "2005-01-01" :end-date "2005-12-31"))]
+        (is (zero? (ds/row-count (e/filing-facts older))))))))
+
+(deftest pay-vs-performance-live-test
+  (doseq [ticker ["AAPL" "MSFT" "KO" "JPM"]]
+    (let [rows (ds/rows (e/pay-vs-performance (e/filing ticker :form "DEF 14A")) {:nil-missing? true})]
+      (is (<= 3 (count rows) 10) ticker)
+      (is (every? #(and (pos? (:peo-total %)) (:peo-actually-paid %) (pos? (:tsr %)) (:net-income %))
+                  rows)
+          ticker)
+      ;; Microsoft tags no name
+      (when (= "AAPL" ticker)
+        (is (every? :peo rows)))))
+  (testing "a proxy statement from before the rule has no such table"
+    (is (zero? (ds/row-count
+                (e/pay-vs-performance
+                 (first (e/filings "AAPL" :form "DEF 14A" :start-date "2015-01-01" :end-date "2015-12-31"))))))))

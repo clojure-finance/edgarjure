@@ -25,6 +25,7 @@
     edgar.funds-test
     edgar.forms.xml-test
     edgar.xbrl-test
+    edgar.instance-test
     edgar.schema-test
     edgar.dataset-test
     edgar.download-test

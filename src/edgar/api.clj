@@ -19,6 +19,7 @@
             [edgar.forms.def14a :as def14a]
             [edgar.funds :as funds]
             [edgar.extract :as extract]
+            [edgar.instance :as instance]
             [edgar.xbrl :as xbrl]
             [edgar.financials :as financials]
             [edgar.ratios :as ratios-ns]
@@ -460,6 +461,75 @@
   [filing-map]
   (schema/validate! schema/FilingMapArgs {:filing-map filing-map})
   (def14a/executive-compensation filing-map))
+
+(defn pay-vs-performance
+  "Return the pay-versus-performance table of a proxy statement as a dataset,
+   one row per fiscal year, newest first: what the chief executive and the
+   other named executives were paid, beside the return of the stock and the
+   profit of the company. Proxy statements have this table since 2023, with
+   up to five years in it, and tag it in XBRL; a filing without the tags
+   gives an empty dataset.
+   Columns: :start :end (the fiscal year), :peo (name of the chief
+   executive; a year with two of them has a row for each), :peo-total (total
+   of the Summary Compensation Table), :peo-actually-paid (the total with
+   stock and option awards at their value of the year), :neo-average-total
+   and :neo-average-actually-paid (the same for the other named executives,
+   on average), :tsr and :peer-tsr (value of 100 dollars put into the stock,
+   and into the peer group, at the start of the table's first year),
+   :net-income, and :measure-name with :measure (the measure the company
+   picked as the most important one for its pay, and its value).
+   Example:
+     (e/pay-vs-performance (e/filing \"AAPL\" :form \"DEF 14A\"))"
+  [filing-map]
+  (schema/validate! schema/FilingMapArgs {:filing-map filing-map})
+  (def14a/pay-versus-performance filing-map))
+
+(defn filing-facts
+  "Return the XBRL facts of one filing as a dataset, read from its instance
+   document; an empty dataset when the filing has none (XBRL starts in 2009
+   for the largest companies). e/facts has one value per concept and period
+   and only the standard tags; a filing has more:
+     - the same concept broken down along an axis: revenue by segment,
+       product or country, debt by instrument, shares by class
+     - the tags a company defines for itself (:taxonomy is then its own
+       prefix, such as \"aapl\")
+     - the data of the cover page (:taxonomy \"dei\"), and text facts
+     - forms that e/facts does not cover, such as a proxy statement
+   Columns:
+     :taxonomy   - prefix of the concept: \"us-gaap\", \"ifrs-full\", \"dei\",
+                   \"srt\", \"ecd\" ..., or the company's own
+     :concept    - name of the concept, \"Assets\"
+     :dimensions - {axis member}, names as in the filing:
+                   {\"us-gaap:StatementBusinessSegmentsAxis\"
+                    \"aapl:AmericasSegmentMember\"}; {} for a value of the
+                   whole company
+     :unit       - \"USD\", \"shares\", \"USD/shares\", \"pure\" ..., as in
+                   e/facts; nil for text
+     :start :end - the period; :start is nil for a point in time
+     :val        - the number of a numeric fact, else nil
+     :text       - the text of any other fact, else nil
+     :decimals   - how exact :val is, as the filing states it: -6 is rounded
+                   to millions; nil when not stated
+   The facts come in the order of the filing, the comparative figures of
+   earlier periods among them.
+   Options:
+     :concept      - a concept name or a collection of them; default all
+     :axis         - an axis name or a collection of them, with or without
+                     prefix: only the facts broken down along one of them
+     :dimensions?  - false: only the values of the whole company (no axis);
+                     true: only those with an axis; default both
+     :text-blocks? - also the facts that hold a whole note or table
+                     (concepts that end in TextBlock), as readable text under
+                     :text; default false
+   Example:
+     (def f (e/filing \"AAPL\" :form \"10-K\"))
+     (e/filing-facts f :concept \"RevenueFromContractWithCustomerExcludingAssessedTax\"
+                       :axis \"StatementBusinessSegmentsAxis\")
+     (e/filing-facts f :dimensions? false)"
+  [filing-map & {:keys [concept axis dimensions? text-blocks?] :as opts}]
+  (schema/validate! schema/FilingFactsArgs (assoc opts :filing-map filing-map))
+  (instance/filing-facts filing-map :concept concept :axis axis :dimensions? dimensions?
+                         :text-blocks? text-blocks?))
 
 (defn tables
   "Extract HTML tables from a filing as a seq of tech.ml.dataset objects.

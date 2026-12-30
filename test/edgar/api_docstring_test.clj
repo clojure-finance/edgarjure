@@ -175,7 +175,9 @@
     (doseq [[fn-name f] [["e/html" e/html] ["e/text" e/text] ["e/items" e/items]
                          ["e/obj" e/obj] ["e/filing-index" e/filing-index]
                          ["e/exhibits" e/exhibits] ["e/xbrl-docs" e/xbrl-docs]
-                         ["e/exec-comp" e/exec-comp]]]
+                         ["e/exec-comp" e/exec-comp]
+                         ["e/pay-vs-performance" e/pay-vs-performance]
+                         ["e/filing-facts" e/filing-facts]]]
       (let [ex (try (f {:form "10-K"}) nil (catch clojure.lang.ExceptionInfo ex ex))]
         (is (= ::schema/invalid-args (:type (ex-data ex))) fn-name))))
   (testing "index functions validate dates and quarters"
@@ -215,6 +217,7 @@
                "items" #(e/items f :zzz 1)
                "item" #(e/item f "7" :zzz 1)
                "tables" #(e/tables f :zzz 1)
+               "filing-facts" #(e/filing-facts f :zzz 1)
                "facts" #(e/facts "AAPL" :zzz 1)
                "frame" #(e/frame "Assets" "CY2023Q4I" :zzz 1)
                "income" #(e/income "AAPL" :zzz 1)
@@ -235,11 +238,11 @@
           (is (= ::schema/invalid-args (:type (ex-data ex))) fn-name)
           (is (= {:zzz ["disallowed key"]} (:errors (ex-data ex))) fn-name))))
     (testing "every function of edgar.api that takes options is in the list above"
-      (is (= 30 (->> (ns-publics 'edgar.api)
+      (is (= 31 (->> (ns-publics 'edgar.api)
                      vals
                      (filter #(some (fn [args] (some #{'&} args)) (:arglists (meta %))))
                      count))
-          "26 functions and 4 aliases: a new one needs a closed schema and a line above"))
+          "27 functions and 4 aliases: a new one needs a closed schema and a line above"))
     (testing "a misspelled option gets a suggestion"
       (is (= {:asof ["should be spelled :as-of"]}
              (:errors (ex-data (error #(e/income "AAPL" :asof "2015-01-01"))))))

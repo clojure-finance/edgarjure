@@ -192,6 +192,15 @@
   [:map {:closed true}
    [:filing-map FilingMap]])
 
+(def FilingFactsArgs
+  "e/filing-facts."
+  [:map {:closed true}
+   [:filing-map FilingMap]
+   [:concept {:optional true} [:maybe ConceptArg]]
+   [:axis {:optional true} [:maybe ConceptArg]]
+   [:dimensions? {:optional true} [:maybe :boolean]]
+   [:text-blocks? {:optional true} [:maybe :boolean]]])
+
 (def ItemIds
   [:or [:set NonBlankString] [:sequential NonBlankString]])
 

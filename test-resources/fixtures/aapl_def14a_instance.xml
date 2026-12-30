@@ -1,0 +1,699 @@
+<?xml version="1.0" encoding="utf-8"?>
+<xbrl
+  xmlns="http://www.xbrl.org/2003/instance"
+  xmlns:AAPL="http://apple.com/20260224"
+  xmlns:dei="http://xbrl.sec.gov/dei/2025"
+  xmlns:ecd="http://xbrl.sec.gov/ecd/2025"
+  xmlns:iso4217="http://www.xbrl.org/2003/iso4217"
+  xmlns:link="http://www.xbrl.org/2003/linkbase"
+  xmlns:us-gaap="http://fasb.org/us-gaap/2025"
+  xmlns:xbrldi="http://xbrl.org/2006/xbrldi"
+  xmlns:xlink="http://www.w3.org/1999/xlink">
+    <context id="From2024-09-29to2025-09-27">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+        </entity>
+        <period>
+            <startDate>2024-09-29</startDate>
+            <endDate>2025-09-27</endDate>
+        </period>
+    </context>
+    <context id="From2023-10-012024-09-28">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+        </entity>
+        <period>
+            <startDate>2023-10-01</startDate>
+            <endDate>2024-09-28</endDate>
+        </period>
+    </context>
+    <context id="From2022-09-252023-09-30">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+        </entity>
+        <period>
+            <startDate>2022-09-25</startDate>
+            <endDate>2023-09-30</endDate>
+        </period>
+    </context>
+    <context id="From2021-09-262022-09-24">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+        </entity>
+        <period>
+            <startDate>2021-09-26</startDate>
+            <endDate>2022-09-24</endDate>
+        </period>
+    </context>
+    <context id="From2020-09-262021-09-25">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+        </entity>
+        <period>
+            <startDate>2020-09-26</startDate>
+            <endDate>2021-09-25</endDate>
+        </period>
+    </context>
+    <context id="From2024-09-292025-09-27_ecd_PeoMember_custom_CookMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:PeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:CookMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2024-09-29</startDate>
+            <endDate>2025-09-27</endDate>
+        </period>
+    </context>
+    <context id="From2023-10-012024-09-28_ecd_PeoMember_custom_CookMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:PeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:CookMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2023-10-01</startDate>
+            <endDate>2024-09-28</endDate>
+        </period>
+    </context>
+    <context id="From2022-09-252023-09-30_ecd_PeoMember_custom_CookMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:PeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:CookMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2022-09-25</startDate>
+            <endDate>2023-09-30</endDate>
+        </period>
+    </context>
+    <context id="From2021-09-262022-09-24_ecd_PeoMember_custom_CookMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:PeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:CookMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2021-09-26</startDate>
+            <endDate>2022-09-24</endDate>
+        </period>
+    </context>
+    <context id="From2020-09-262021-09-25_ecd_PeoMember_custom_CookMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:PeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:CookMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2020-09-26</startDate>
+            <endDate>2021-09-25</endDate>
+        </period>
+    </context>
+    <context id="From2023-10-012024-09-28_custom_LucaMaestriMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:LucaMaestriMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2023-10-01</startDate>
+            <endDate>2024-09-28</endDate>
+        </period>
+    </context>
+    <context id="From2022-09-252023-09-30_custom_LucaMaestriMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:LucaMaestriMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2022-09-25</startDate>
+            <endDate>2023-09-30</endDate>
+        </period>
+    </context>
+    <context id="From2021-09-262022-09-24_custom_LucaMaestriMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:LucaMaestriMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2021-09-26</startDate>
+            <endDate>2022-09-24</endDate>
+        </period>
+    </context>
+    <context id="From2020-09-262021-09-25_custom_LucaMaestriMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:LucaMaestriMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2020-09-26</startDate>
+            <endDate>2021-09-25</endDate>
+        </period>
+    </context>
+    <context id="From2023-10-012024-09-28_custom_KateAdamsMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:KateAdamsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2023-10-01</startDate>
+            <endDate>2024-09-28</endDate>
+        </period>
+    </context>
+    <context id="From2022-09-252023-09-30_custom_KateAdamsMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:KateAdamsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2022-09-25</startDate>
+            <endDate>2023-09-30</endDate>
+        </period>
+    </context>
+    <context id="From2021-09-262022-09-24_custom_KateAdamsMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:KateAdamsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2021-09-26</startDate>
+            <endDate>2022-09-24</endDate>
+        </period>
+    </context>
+    <context id="From2020-09-262021-09-25_custom_KateAdamsMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:KateAdamsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2020-09-26</startDate>
+            <endDate>2021-09-25</endDate>
+        </period>
+    </context>
+    <context id="From2023-10-012024-09-28_custom_DeirdreOBrienMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:DeirdreOBrienMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2023-10-01</startDate>
+            <endDate>2024-09-28</endDate>
+        </period>
+    </context>
+    <context id="From2022-09-252023-09-30_custom_DeirdreOBrienMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:DeirdreOBrienMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2022-09-25</startDate>
+            <endDate>2023-09-30</endDate>
+        </period>
+    </context>
+    <context id="From2021-09-262022-09-24_custom_DeirdreOBrienMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:DeirdreOBrienMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2021-09-26</startDate>
+            <endDate>2022-09-24</endDate>
+        </period>
+    </context>
+    <context id="From2020-09-262021-09-25_custom_DeirdreOBrienMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:DeirdreOBrienMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2020-09-26</startDate>
+            <endDate>2021-09-25</endDate>
+        </period>
+    </context>
+    <context id="From2023-10-012024-09-28_ecd_NonPeoNeoMember_custom_JeffWilliamsMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:JeffWilliamsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2023-10-01</startDate>
+            <endDate>2024-09-28</endDate>
+        </period>
+    </context>
+    <context id="From2022-09-252023-09-30_ecd_NonPeoNeoMember_custom_JeffWilliamsMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:JeffWilliamsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2022-09-25</startDate>
+            <endDate>2023-09-30</endDate>
+        </period>
+    </context>
+    <context id="From2021-09-262022-09-24_ecd_NonPeoNeoMember_custom_JeffWilliamsMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:JeffWilliamsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2021-09-26</startDate>
+            <endDate>2022-09-24</endDate>
+        </period>
+    </context>
+    <context id="From2020-09-262021-09-25_ecd_NonPeoNeoMember_custom_JeffWilliamsMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:JeffWilliamsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2020-09-26</startDate>
+            <endDate>2021-09-25</endDate>
+        </period>
+    </context>
+    <context id="From2024-09-292025-09-27_custom_KevanParekhMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:KevanParekhMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2024-09-29</startDate>
+            <endDate>2025-09-27</endDate>
+        </period>
+    </context>
+    <context id="From2024-09-292025-09-27_custom_KateAdamsMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:KateAdamsMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2024-09-29</startDate>
+            <endDate>2025-09-27</endDate>
+        </period>
+    </context>
+    <context id="From2024-09-292025-09-27_custom_SabihKhanMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:SabihKhanMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2024-09-29</startDate>
+            <endDate>2025-09-27</endDate>
+        </period>
+    </context>
+    <context id="From2024-09-292025-09-27_custom_LucaMaestriMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:LucaMaestriMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2024-09-29</startDate>
+            <endDate>2025-09-27</endDate>
+        </period>
+    </context>
+    <context id="From2024-09-292025-09-27_custom_DeirdreOBrienMember_ecd_NonPeoNeoMember">
+        <entity>
+            <identifier scheme="http://www.sec.gov/CIK">0000320193</identifier>
+            <segment>
+                <xbrldi:explicitMember dimension="ecd:ExecutiveCategoryAxis">ecd:NonPeoNeoMember</xbrldi:explicitMember>
+                <xbrldi:explicitMember dimension="ecd:IndividualAxis">AAPL:DeirdreOBrienMember</xbrldi:explicitMember>
+            </segment>
+        </entity>
+        <period>
+            <startDate>2024-09-29</startDate>
+            <endDate>2025-09-27</endDate>
+        </period>
+    </context>
+    <unit id="USD">
+        <measure>iso4217:USD</measure>
+    </unit>
+    <dei:DocumentType contextRef="From2024-09-29to2025-09-27" id="xdx2ixbrl0010">DEF 14A</dei:DocumentType>
+    <dei:EntityRegistrantName contextRef="From2024-09-29to2025-09-27" id="Fact000011">Apple Inc.</dei:EntityRegistrantName>
+    <ecd:PeoTotalCompAmt
+      contextRef="From2024-09-29to2025-09-27"
+      decimals="0"
+      id="Fact000025"
+      unitRef="USD">74294811</ecd:PeoTotalCompAmt>
+    <ecd:PeoActuallyPaidCompAmt
+      contextRef="From2024-09-29to2025-09-27"
+      decimals="0"
+      id="Fact000026"
+      unitRef="USD">108423733</ecd:PeoActuallyPaidCompAmt>
+    <ecd:NonPeoNeoAvgTotalCompAmt
+      contextRef="From2024-09-29to2025-09-27"
+      decimals="0"
+      id="Fact000027"
+      unitRef="USD">23812358</ecd:NonPeoNeoAvgTotalCompAmt>
+    <ecd:NonPeoNeoAvgCompActuallyPaidAmt
+      contextRef="From2024-09-29to2025-09-27"
+      decimals="0"
+      id="Fact000028"
+      unitRef="USD">34125743</ecd:NonPeoNeoAvgCompActuallyPaidAmt>
+    <ecd:TotalShareholderRtnAmt
+      contextRef="From2024-09-29to2025-09-27"
+      decimals="2"
+      id="Fact000029"
+      unitRef="USD">233.88</ecd:TotalShareholderRtnAmt>
+    <ecd:PeerGroupTotalShareholderRtnAmt
+      contextRef="From2024-09-29to2025-09-27"
+      decimals="2"
+      id="Fact000030"
+      unitRef="USD">279.51</ecd:PeerGroupTotalShareholderRtnAmt>
+    <us-gaap:NetIncomeLoss
+      contextRef="From2024-09-29to2025-09-27"
+      decimals="0"
+      id="Fact000031"
+      unitRef="USD">112010000000</us-gaap:NetIncomeLoss>
+    <ecd:CoSelectedMeasureAmt
+      contextRef="From2024-09-29to2025-09-27"
+      decimals="INF"
+      id="Fact000032"
+      unitRef="USD">416161000000</ecd:CoSelectedMeasureAmt>
+    <ecd:PeoTotalCompAmt
+      contextRef="From2023-10-012024-09-28"
+      decimals="0"
+      id="Fact000033"
+      unitRef="USD">74609802</ecd:PeoTotalCompAmt>
+    <ecd:PeoActuallyPaidCompAmt
+      contextRef="From2023-10-012024-09-28"
+      decimals="0"
+      id="Fact000034"
+      unitRef="USD">168980568</ecd:PeoActuallyPaidCompAmt>
+    <ecd:NonPeoNeoAvgTotalCompAmt
+      contextRef="From2023-10-012024-09-28"
+      decimals="0"
+      id="Fact000035"
+      unitRef="USD">27178896</ecd:NonPeoNeoAvgTotalCompAmt>
+    <ecd:NonPeoNeoAvgCompActuallyPaidAmt
+      contextRef="From2023-10-012024-09-28"
+      decimals="0"
+      id="Fact000036"
+      unitRef="USD">58633525</ecd:NonPeoNeoAvgCompActuallyPaidAmt>
+    <ecd:TotalShareholderRtnAmt
+      contextRef="From2023-10-012024-09-28"
+      decimals="2"
+      id="Fact000037"
+      unitRef="USD">207.59</ecd:TotalShareholderRtnAmt>
+    <ecd:PeerGroupTotalShareholderRtnAmt
+      contextRef="From2023-10-012024-09-28"
+      decimals="2"
+      id="Fact000038"
+      unitRef="USD">206.32</ecd:PeerGroupTotalShareholderRtnAmt>
+    <us-gaap:NetIncomeLoss
+      contextRef="From2023-10-012024-09-28"
+      decimals="0"
+      id="Fact000039"
+      unitRef="USD">93736000000</us-gaap:NetIncomeLoss>
+    <ecd:CoSelectedMeasureAmt
+      contextRef="From2023-10-012024-09-28"
+      decimals="INF"
+      id="Fact000040"
+      unitRef="USD">391035000000</ecd:CoSelectedMeasureAmt>
+    <ecd:PeoTotalCompAmt
+      contextRef="From2022-09-252023-09-30"
+      decimals="0"
+      id="Fact000041"
+      unitRef="USD">63209845</ecd:PeoTotalCompAmt>
+    <ecd:PeoActuallyPaidCompAmt
+      contextRef="From2022-09-252023-09-30"
+      decimals="0"
+      id="Fact000042"
+      unitRef="USD">106643588</ecd:PeoActuallyPaidCompAmt>
+    <ecd:NonPeoNeoAvgTotalCompAmt
+      contextRef="From2022-09-252023-09-30"
+      decimals="0"
+      id="Fact000043"
+      unitRef="USD">26943956</ecd:NonPeoNeoAvgTotalCompAmt>
+    <ecd:NonPeoNeoAvgCompActuallyPaidAmt
+      contextRef="From2022-09-252023-09-30"
+      decimals="0"
+      id="Fact000044"
+      unitRef="USD">41980664</ecd:NonPeoNeoAvgCompActuallyPaidAmt>
+    <ecd:TotalShareholderRtnAmt
+      contextRef="From2022-09-252023-09-30"
+      decimals="2"
+      id="Fact000045"
+      unitRef="USD">155.24</ecd:TotalShareholderRtnAmt>
+    <ecd:PeerGroupTotalShareholderRtnAmt
+      contextRef="From2022-09-252023-09-30"
+      decimals="2"
+      id="Fact000046"
+      unitRef="USD">132.03</ecd:PeerGroupTotalShareholderRtnAmt>
+    <us-gaap:NetIncomeLoss
+      contextRef="From2022-09-252023-09-30"
+      decimals="0"
+      id="Fact000047"
+      unitRef="USD">96955000000</us-gaap:NetIncomeLoss>
+    <ecd:CoSelectedMeasureAmt
+      contextRef="From2022-09-252023-09-30"
+      decimals="INF"
+      id="Fact000048"
+      unitRef="USD">383285000000</ecd:CoSelectedMeasureAmt>
+    <ecd:PeoTotalCompAmt
+      contextRef="From2021-09-262022-09-24"
+      decimals="0"
+      id="Fact000049"
+      unitRef="USD">99420097</ecd:PeoTotalCompAmt>
+    <ecd:PeoActuallyPaidCompAmt
+      contextRef="From2021-09-262022-09-24"
+      decimals="0"
+      id="Fact000050"
+      unitRef="USD">128833021</ecd:PeoActuallyPaidCompAmt>
+    <ecd:NonPeoNeoAvgTotalCompAmt
+      contextRef="From2021-09-262022-09-24"
+      decimals="0"
+      id="Fact000051"
+      unitRef="USD">27150293</ecd:NonPeoNeoAvgTotalCompAmt>
+    <ecd:NonPeoNeoAvgCompActuallyPaidAmt
+      contextRef="From2021-09-262022-09-24"
+      decimals="0"
+      id="Fact000052"
+      unitRef="USD">41564946</ecd:NonPeoNeoAvgCompActuallyPaidAmt>
+    <ecd:TotalShareholderRtnAmt
+      contextRef="From2021-09-262022-09-24"
+      decimals="2"
+      id="Fact000053"
+      unitRef="USD">135.59</ecd:TotalShareholderRtnAmt>
+    <ecd:PeerGroupTotalShareholderRtnAmt
+      contextRef="From2021-09-262022-09-24"
+      decimals="2"
+      id="Fact000054"
+      unitRef="USD">92.83</ecd:PeerGroupTotalShareholderRtnAmt>
+    <us-gaap:NetIncomeLoss
+      contextRef="From2021-09-262022-09-24"
+      decimals="0"
+      id="Fact000055"
+      unitRef="USD">99803000000</us-gaap:NetIncomeLoss>
+    <ecd:CoSelectedMeasureAmt
+      contextRef="From2021-09-262022-09-24"
+      decimals="INF"
+      id="Fact000056"
+      unitRef="USD">394328000000</ecd:CoSelectedMeasureAmt>
+    <ecd:PeoTotalCompAmt
+      contextRef="From2020-09-262021-09-25"
+      decimals="0"
+      id="Fact000057"
+      unitRef="USD">98734394</ecd:PeoTotalCompAmt>
+    <ecd:PeoActuallyPaidCompAmt
+      contextRef="From2020-09-262021-09-25"
+      decimals="0"
+      id="Fact000058"
+      unitRef="USD">311845801</ecd:PeoActuallyPaidCompAmt>
+    <ecd:NonPeoNeoAvgTotalCompAmt
+      contextRef="From2020-09-262021-09-25"
+      decimals="0"
+      id="Fact000059"
+      unitRef="USD">26987631</ecd:NonPeoNeoAvgTotalCompAmt>
+    <ecd:NonPeoNeoAvgCompActuallyPaidAmt
+      contextRef="From2020-09-262021-09-25"
+      decimals="0"
+      id="Fact000060"
+      unitRef="USD">75307922</ecd:NonPeoNeoAvgCompActuallyPaidAmt>
+    <ecd:TotalShareholderRtnAmt
+      contextRef="From2020-09-262021-09-25"
+      decimals="2"
+      id="Fact000061"
+      unitRef="USD">131.69</ecd:TotalShareholderRtnAmt>
+    <ecd:PeerGroupTotalShareholderRtnAmt
+      contextRef="From2020-09-262021-09-25"
+      decimals="2"
+      id="Fact000062"
+      unitRef="USD">136.94</ecd:PeerGroupTotalShareholderRtnAmt>
+    <us-gaap:NetIncomeLoss
+      contextRef="From2020-09-262021-09-25"
+      decimals="0"
+      id="Fact000063"
+      unitRef="USD">94680000000</us-gaap:NetIncomeLoss>
+    <ecd:CoSelectedMeasureAmt
+      contextRef="From2020-09-262021-09-25"
+      decimals="INF"
+      id="Fact000064"
+      unitRef="USD">365817000000</ecd:CoSelectedMeasureAmt>
+    <ecd:PeoName
+      contextRef="From2024-09-292025-09-27_ecd_PeoMember_custom_CookMember"
+      id="Fact000067">Mr. Cook</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2023-10-012024-09-28_ecd_PeoMember_custom_CookMember"
+      id="Fact000068">Mr. Cook</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2022-09-252023-09-30_ecd_PeoMember_custom_CookMember"
+      id="Fact000069">Mr. Cook</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2021-09-262022-09-24_ecd_PeoMember_custom_CookMember"
+      id="Fact000070">Mr. Cook</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2020-09-262021-09-25_ecd_PeoMember_custom_CookMember"
+      id="Fact000071">Mr. Cook</ecd:PeoName>
+    <ecd:PeoTotalCompAmt
+      contextRef="From2024-09-29to2025-09-27"
+      decimals="0"
+      id="Fact000074"
+      unitRef="USD">74294811</ecd:PeoTotalCompAmt>
+    <ecd:NonPeoNeoAvgTotalCompAmt
+      contextRef="From2024-09-29to2025-09-27"
+      decimals="0"
+      id="Fact000075"
+      unitRef="USD">23812358</ecd:NonPeoNeoAvgTotalCompAmt>
+    <ecd:PeoActuallyPaidCompAmt
+      contextRef="From2024-09-29to2025-09-27"
+      decimals="0"
+      id="Fact000088"
+      unitRef="USD">108423733</ecd:PeoActuallyPaidCompAmt>
+    <ecd:NonPeoNeoAvgCompActuallyPaidAmt
+      contextRef="From2024-09-29to2025-09-27"
+      decimals="0"
+      id="Fact000089"
+      unitRef="USD">34125743</ecd:NonPeoNeoAvgCompActuallyPaidAmt>
+    <ecd:PeoName
+      contextRef="From2023-10-012024-09-28_custom_LucaMaestriMember_ecd_NonPeoNeoMember"
+      id="Fact000090">Luca Maestri</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2022-09-252023-09-30_custom_LucaMaestriMember_ecd_NonPeoNeoMember"
+      id="Fact000091">Luca Maestri</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2021-09-262022-09-24_custom_LucaMaestriMember_ecd_NonPeoNeoMember"
+      id="Fact000092">Luca Maestri</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2020-09-262021-09-25_custom_LucaMaestriMember_ecd_NonPeoNeoMember"
+      id="Fact000093">Luca Maestri</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2023-10-012024-09-28_custom_KateAdamsMember_ecd_NonPeoNeoMember"
+      id="Fact000094">Kate Adams</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2022-09-252023-09-30_custom_KateAdamsMember_ecd_NonPeoNeoMember"
+      id="Fact000095">Kate Adams</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2021-09-262022-09-24_custom_KateAdamsMember_ecd_NonPeoNeoMember"
+      id="Fact000096">Kate Adams</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2020-09-262021-09-25_custom_KateAdamsMember_ecd_NonPeoNeoMember"
+      id="Fact000097">Kate Adams</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2023-10-012024-09-28_custom_DeirdreOBrienMember_ecd_NonPeoNeoMember"
+      id="Fact000098">Deirdre O&#x2019;Brien</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2022-09-252023-09-30_custom_DeirdreOBrienMember_ecd_NonPeoNeoMember"
+      id="Fact000099">Deirdre O&#x2019;Brien</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2021-09-262022-09-24_custom_DeirdreOBrienMember_ecd_NonPeoNeoMember"
+      id="Fact000100">Deirdre O&#x2019;Brien</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2020-09-262021-09-25_custom_DeirdreOBrienMember_ecd_NonPeoNeoMember"
+      id="Fact000101">Deirdre O&#x2019;Brien</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2023-10-012024-09-28_ecd_NonPeoNeoMember_custom_JeffWilliamsMember"
+      id="Fact000102">Jeff Williams</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2022-09-252023-09-30_ecd_NonPeoNeoMember_custom_JeffWilliamsMember"
+      id="Fact000103">Jeff Williams</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2021-09-262022-09-24_ecd_NonPeoNeoMember_custom_JeffWilliamsMember"
+      id="Fact000104">Jeff Williams</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2020-09-262021-09-25_ecd_NonPeoNeoMember_custom_JeffWilliamsMember"
+      id="Fact000105">Jeff Williams</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2024-09-292025-09-27_custom_KevanParekhMember_ecd_NonPeoNeoMember"
+      id="Fact000106">Kevan     Parekh</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2024-09-292025-09-27_custom_KateAdamsMember_ecd_NonPeoNeoMember"
+      id="Fact000107">Kate Adams</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2024-09-292025-09-27_custom_SabihKhanMember_ecd_NonPeoNeoMember"
+      id="Fact000108">Sabih Khan</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2024-09-292025-09-27_custom_LucaMaestriMember_ecd_NonPeoNeoMember"
+      id="Fact000109">Luca Maestri</ecd:PeoName>
+    <ecd:PeoName
+      contextRef="From2024-09-292025-09-27_custom_DeirdreOBrienMember_ecd_NonPeoNeoMember"
+      id="Fact000110">Deirdre O&#x2019;Brien</ecd:PeoName>
+    <ecd:CoSelectedMeasureName contextRef="From2024-09-29to2025-09-27" id="Fact000112">Net Sales</ecd:CoSelectedMeasureName>
+</xbrl>
