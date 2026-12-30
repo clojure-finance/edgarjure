@@ -4,6 +4,8 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+## [0.5.17] — 2026-12-30
+
 ### Added
 - Financial statements and ratios for foreign filers. `e/income`, `e/balance`, `e/cashflow`, `e/financials` and `e/ratios` now work for companies that file their annual report on Form 20-F or 40-F: `(e/income "TSM")`, `(e/balance "SAP")`, `(e/ratios "NVO")`. Until now they returned nothing for them. Of 1,231 companies that filed a 20-F or 40-F between October 2025 and September 2026, 260 were drawn at random to build this: 139 report under US GAAP, 114 under IFRS (some of them after years under US GAAP), and 7 tag no statements.
   - `:form "10-K"`, the default, also reads the facts of Forms 20-F and 40-F, and `:form "10-Q"` those of Form 6-K; `"20-F"`, `"40-F"` and `"6-K"` ask for the same. `e/panel` reads them too, so a panel can hold domestic and foreign companies.
@@ -615,7 +617,8 @@ Initial release.
 - HTTP layer: SEC User-Agent identity (`e/init!`), 10 requests/second rate limiter, in-memory TTL cache, retry with exponential backoff on 429/5xx.
 - Four unused dependencies (`next.jdbc`, `honeysql`, `sqlite-jdbc`, `datajure`) moved to an optional `:future` alias.
 
-[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.16...HEAD
+[Unreleased]: https://github.com/clojure-finance/edgarjure/compare/v0.5.17...HEAD
+[0.5.17]: https://github.com/clojure-finance/edgarjure/compare/v0.5.16...v0.5.17
 [0.5.16]: https://github.com/clojure-finance/edgarjure/compare/v0.5.15...v0.5.16
 [0.5.15]: https://github.com/clojure-finance/edgarjure/compare/v0.5.14...v0.5.15
 [0.5.14]: https://github.com/clojure-finance/edgarjure/compare/v0.5.13...v0.5.14
