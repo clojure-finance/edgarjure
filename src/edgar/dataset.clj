@@ -56,7 +56,8 @@
    Options:
      :concept   - string or collection of concept strings to keep (default all)
      :form      - \"10-K\" | \"10-Q\" (default \"10-K\"), each with its amendments
-                  and transition reports (10-KT, 10-QT)
+                  and transition reports (10-KT, 10-QT), and with the forms
+                  of foreign filers (20-F and 40-F; 6-K)
      :start-date, :end-date - \"YYYY-MM-DD\" strings; only periods that end
                   on or after :start-date and on or before :end-date
      :as-of     - \"YYYY-MM-DD\" string; exclude filings submitted after this date
@@ -95,15 +96,22 @@
           (vary-meta panel assoc :failed failed))
       panel)))
 
-(defn- annual-form? [form]
-  (str/starts-with? (str form) "10-K"))
+(defn- annual-form?
+  "True for the forms of annual reports and their amendments: the 10-K family,
+   and 20-F and 40-F of foreign filers."
+  [form]
+  (let [form (str form)]
+    (or (str/starts-with? form "10-K")
+        (util/annual-report? form)
+        (util/annual-amendment? form))))
 
 (defn pivot-wide
   "Pivot a long-format facts dataset to wide format: one row per period
    (:end) — per [:ticker :end] when the dataset has a :ticker column, as
    e/panel output does — and one column per :concept, valued from :val.
 
-   Facts from 10-K filings (:form \"10-K\", \"10-K/A\", ...) whose window is
+   Facts from annual reports (:form \"10-K\", \"10-K/A\", ..., and \"20-F\"
+   or \"40-F\" of a foreign filer) whose window is
    3, 6 or 9 months are dropped first: a 10-K carries quarterly-footnote
    windows next to its fiscal-year figures, and those must neither replace
    an annual value nor surface as extra quarter-end rows.

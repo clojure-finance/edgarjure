@@ -301,13 +301,14 @@
         result (f (ds/->dataset rows))
         col-names (set (map name (ds/column-names result)))
         row (first (ds/rows result {:nil-missing? true}))]
-    (testing "a multi-unit line item gets one column per unit, unit-labeled"
-      (is (contains? col-names "Revenue (USD)"))
+    (testing "a multi-unit line item gets one column per unit"
+      (is (contains? col-names "Revenue"))
       (is (contains? col-names "Revenue (EUR)"))
-      (is (not (contains? col-names "Revenue")) "no unlabeled mixed column"))
+      (is (not (contains? col-names "Revenue (USD)"))
+          "the unit with the most values in the statement keeps the plain label"))
     (testing "values and (Q) derivations stay within their unit"
-      (is (= 100 (get row "Revenue (USD)")))
-      (is (= 100 (get row "Revenue (USD) (Q)")))
+      (is (= 100 (get row "Revenue")))
+      (is (= 100 (get row "Revenue (Q)")))
       (is (= 90 (get row "Revenue (EUR)")))
       (is (= 90 (get row "Revenue (EUR) (Q)"))))
     (testing "a single-unit line item keeps its plain label"
@@ -1642,7 +1643,20 @@
       (is (not (util/form-or-amendment? form fact-form)) [form fact-form])))
   (testing "the annual reports themselves"
     (is (= [true true false false false false]
-           (mapv util/annual-report? ["10-K" "10-KT" "10-K/A" "10-KT/A" "10-Q" nil])))))
+           (mapv util/annual-report? ["10-K" "10-KT" "10-K/A" "10-KT/A" "10-Q" nil]))))
+  (testing "the forms of foreign filers stand in for 10-K and 10-Q"
+    (doseq [[form fact-form] [["10-K" "20-F"] ["10-K" "20-F/A"] ["10-K" "40-F"] ["10-K" "40-F/A"]
+                              ["10-Q" "6-K"] ["10-Q" "6-K/A"] ["20-F" "20-F"] ["20-F" "20-F/A"]]]
+      (is (util/form-or-amendment? form fact-form) [form fact-form]))
+    (doseq [[form fact-form] [["10-K" "6-K"] ["10-Q" "20-F"] ["20-F" "10-K"] ["20-F" "40-F"]
+                              ["6-K" "10-Q"]]]
+      (is (not (util/form-or-amendment? form fact-form)) [form fact-form]))
+    (is (= [true true false false false]
+           (mapv util/annual-report? ["20-F" "40-F" "20-F/A" "6-K" "8-K"])))
+    (is (= [true true true true false false false]
+           (mapv util/annual-amendment? ["10-K/A" "10-KT/A" "20-F/A" "40-F/A" "10-K" "10-Q/A" nil])))
+    (is (= ["10-K" "10-K" "10-Q" "10-K" "10-KT" "8-K"]
+           (mapv util/report-form ["20-F" "40-F" "6-K" "10-K" "10-KT" "8-K"])))))
 
 (def ^:private transition-facts
   ;; a company that moved its year end from June to December: a 10-KT for the
@@ -1711,3 +1725,195 @@
         (is (= #{[36537.0 "10-K"]}
                (set (vals-of :view :reclassified :as-of "2010-02-01"))
                (set (vals-of :view :reclassified))))))))
+
+;;; ---------------------------------------------------------------------------
+;;; Foreign filers: Forms 20-F, 40-F and 6-K, IFRS
+;;; ---------------------------------------------------------------------------
+
+(defn- ifrs
+  "A fact of the IFRS taxonomy, from a 20-F unless :form says otherwise."
+  [concept start end val filed & {:keys [form unit] :or {form "20-F" unit "EUR"}}]
+  (assoc (fact concept start end val filed :form form :unit unit) :taxonomy "ifrs-full"))
+
+(def ^:private ifrs-facts
+  ;; a software company that reports in euros, with a translation of its
+  ;; latest revenue into dollars
+  [(ifrs "Revenue" "2024-01-01" "2024-12-31" 1000.0 "2025-03-01")
+   (ifrs "Revenue" "2024-01-01" "2024-12-31" 1080.0 "2025-03-01" :unit "USD")
+   (ifrs "CostOfSales" "2024-01-01" "2024-12-31" 400.0 "2025-03-01")
+   (ifrs "ProfitLossFromOperatingActivities" "2024-01-01" "2024-12-31" 250.0 "2025-03-01")
+   (ifrs "FinanceCosts" "2024-01-01" "2024-12-31" 20.0 "2025-03-01")
+   (ifrs "ProfitLossBeforeTax" "2024-01-01" "2024-12-31" 230.0 "2025-03-01")
+   (ifrs "IncomeTaxExpenseContinuingOperations" "2024-01-01" "2024-12-31" 50.0 "2025-03-01")
+   (ifrs "ProfitLoss" "2024-01-01" "2024-12-31" 180.0 "2025-03-01")
+   (ifrs "ProfitLossAttributableToOwnersOfParent" "2024-01-01" "2024-12-31" 170.0 "2025-03-01")
+   (ifrs "Revenue" "2023-01-01" "2023-12-31" 900.0 "2024-03-01")
+   (ifrs "Revenue" "2023-01-01" "2023-12-31" 880.0 "2025-03-01")
+   (ifrs "Revenue" "2023-01-01" "2023-12-31" 870.0 "2024-06-01" :form "20-F/A")
+   (ifrs "Revenue" "2025-01-01" "2025-06-30" 560.0 "2025-08-01" :form "6-K")
+   (ifrs "Revenue" "2025-01-01" "2025-03-31" 270.0 "2025-05-01" :form "6-K")
+   (ifrs "Assets" nil "2024-12-31" 3000.0 "2025-03-01")
+   (ifrs "Liabilities" nil "2024-12-31" 1800.0 "2025-03-01")
+   (ifrs "Equity" nil "2024-12-31" 1200.0 "2025-03-01")
+   (ifrs "NoncontrollingInterests" nil "2024-12-31" 100.0 "2025-03-01")
+   (ifrs "CurrentLiabilities" nil "2024-12-31" 700.0 "2025-03-01")
+   (ifrs "LongtermBorrowings" nil "2024-12-31" 500.0 "2025-03-01")
+   (ifrs "NoncurrentLeaseLiabilities" nil "2024-12-31" 60.0 "2025-03-01")
+   (ifrs "ShorttermBorrowings" nil "2024-12-31" 40.0 "2025-03-01")
+   (ifrs "CurrentLeaseLiabilities" nil "2024-12-31" 15.0 "2025-03-01")
+   (ifrs "CashFlowsFromUsedInOperatingActivities" "2024-01-01" "2024-12-31" 300.0 "2025-03-01")
+   (ifrs "PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"
+         "2024-01-01" "2024-12-31" 80.0 "2025-03-01")
+   (ifrs "PaymentsOfLeaseLiabilitiesClassifiedAsFinancingActivities"
+         "2024-01-01" "2024-12-31" 18.0 "2025-03-01")])
+
+(defn- line-values
+  "{line-item val} of the rows that end on `end` in `unit`."
+  [rows end unit]
+  (into {} (for [r rows :when (and (= end (str (:end r))) (= unit (:unit r)))]
+             [(:line-item r) (:val r)])))
+
+(deftest ifrs-statements-test
+  (with-redefs [company/company-cik (fn [t] t)
+                company/company-metadata (fn [_] {:sic "7372"})
+                xbrl/get-facts-dataset (fn [_ & _] (ds/->dataset ifrs-facts))]
+    (let [rows #(ds/rows % {:nil-missing? true})
+          income (fn [& opts] (rows (apply fin/income-statement "X" opts)))
+          balance (fn [& opts] (rows (apply fin/balance-sheet "X" opts)))
+          cash (fn [& opts] (rows (apply fin/cash-flow "X" opts)))]
+      (testing "the income statement of a 20-F under the usual labels, without asking for the form"
+        (is (= {"Revenue" 1000.0 "Cost of Revenue" 400.0 "Operating Income" 250.0
+                "Interest Expense" 20.0 "Pre-Tax Income" 230.0 "Income Tax Expense" 50.0
+                "Net Income" 170.0}
+               (line-values (income) "2024-12-31" "EUR")))
+        (is (= #{"20-F"} (set (map :form (income))))))
+      (testing ":form \"20-F\" and \"40-F\" ask for the same annual statement"
+        (is (= (income) (income :form "20-F") (income :form "40-F"))))
+      (testing "identities work on the shared labels"
+        (is (= 600.0 ((line-values (income :view :standardized) "2024-12-31" "EUR")
+                      "Gross Profit"))))
+      (testing "the balance sheet, with the lease liabilities of IFRS 16 in the debt"
+        (let [m (line-values (balance :view :reclassified) "2024-12-31" "EUR")]
+          (is (= [3000.0 1800.0 1200.0 1100.0]
+                 (mapv m ["Total Assets" "Total Liabilities" "Total Equity" "Stockholders Equity"])))
+          (is (= 60.0 (m "Lease Liability (Non-Current)")))
+          (is (= 560.0 (m "Long-Term Debt (Reclassified)")))
+          (is (= 55.0 (m "Current Debt (Reclassified)")))))
+      (testing "the cash flow statement"
+        (is (= {"Operating Cash Flow" 300.0 "Capex" 80.0 "Lease Payments" 18.0
+                "Free Cash Flow" 220.0}
+               (line-values (cash :view :standardized) "2024-12-31" "EUR"))))
+      (testing "the latest restatement wins, also one in an amendment or a later 20-F"
+        (is (= 880.0 ((line-values (income) "2023-12-31" "EUR") "Revenue")))
+        (is (= 870.0 ((line-values (income :as-of "2024-12-31") "2023-12-31" "EUR") "Revenue"))))
+      (testing ":reclassified keeps what the 20-F of the year reported, and adds no income rules"
+        (let [reclassified (income :view :reclassified)]
+          (is (= 900.0 ((line-values reclassified "2023-12-31" "EUR") "Revenue")))
+          (is (not-any? #(= :reclassified (:method %)) reclassified))))
+      (testing "interim statements read the 6-K, with the 20-F for the year before"
+        (let [interim (income :form "10-Q")]
+          (is (= #{"6-K"} (set (map :form interim))))
+          (is (= (set interim) (set (income :form "6-K"))))
+          (is (= [[3 270.0 270.0] [6 560.0 290.0]]
+                 (sort (map (juxt :duration-months :val :val-q) interim))))))
+      (testing "wide: the reporting currency has the plain label, a translation its unit"
+        (let [wide (first (rows (fin/income-statement "X" :shape :wide)))]
+          (is (= [1000.0 1080.0] (mapv wide ["Revenue" "Revenue (USD)"])))
+          (is (not (contains? wide "Net Income (USD)"))))))))
+
+(def ^:private changed-standard-facts
+  ;; US GAAP until fiscal 2020, IFRS from 2021 on; the first IFRS report
+  ;; repeats 2020 under the new standard
+  [(fact "Revenues" "2019-01-01" "2019-12-31" 700.0 "2020-03-01" :form "20-F" :unit "JPY")
+   (fact "Revenues" "2020-01-01" "2020-12-31" 800.0 "2021-03-01" :form "20-F" :unit "JPY")
+   (fact "NetIncomeLoss" "2020-01-01" "2020-12-31" 60.0 "2021-03-01" :form "20-F" :unit "JPY")
+   (ifrs "Revenue" "2020-01-01" "2020-12-31" 790.0 "2022-03-01" :unit "JPY")
+   (ifrs "Revenue" "2021-01-01" "2021-12-31" 850.0 "2022-03-01" :unit "JPY")
+   (ifrs "ProfitLossAttributableToOwnersOfParent" "2021-01-01" "2021-12-31" 70.0 "2022-03-01"
+         :unit "JPY")])
+
+(deftest changed-accounting-standard-test
+  (let [standards #'edgar.financials/accounting-standards
+        revenue (fn [facts]
+                  (with-redefs [company/company-cik (fn [t] t)
+                                xbrl/get-facts-dataset (fn [_ & _] (ds/->dataset facts))]
+                    (->> (ds/rows (fin/income-statement "X" :industry :standard) {:nil-missing? true})
+                         (filter #(= "Revenue" (:line-item %)))
+                         (map (juxt :end :val :taxonomy))
+                         sort)))]
+    (testing "the taxonomy of the latest filing comes first"
+      (is (= ["us-gaap"] (standards (ds/->dataset []))))
+      (is (= ["us-gaap"] (standards (ds/->dataset amended-facts))))
+      (is (= ["ifrs-full" "us-gaap"] (standards (ds/->dataset ifrs-facts))))
+      (is (= ["ifrs-full" "us-gaap"] (standards (ds/->dataset changed-standard-facts)))))
+    (testing "one statement over both standards; the current one wins for a year under both"
+      (is (= [["2019-12-31" 700.0 "us-gaap"] ["2020-12-31" 790.0 "ifrs-full"]
+              ["2021-12-31" 850.0 "ifrs-full"]]
+             (revenue changed-standard-facts))))
+    (testing "and the other way round, for a company that went to US GAAP"
+      (let [facts (conj changed-standard-facts
+                        (fact "Revenues" "2021-01-01" "2021-12-31" 845.0 "2023-03-01" :unit "JPY")
+                        (fact "Revenues" "2022-01-01" "2022-12-31" 900.0 "2023-03-01" :unit "JPY"))]
+        (is (= ["us-gaap" "ifrs-full"] (standards (ds/->dataset facts))))
+        (is (= [["2019-12-31" 700.0 "us-gaap"] ["2020-12-31" 800.0 "us-gaap"]
+                ["2021-12-31" 845.0 "us-gaap"] ["2022-12-31" 900.0 "us-gaap"]]
+               (revenue facts)))))))
+
+(deftest us-gaap-foreign-filer-test
+  ;; about half of the foreign filers report under US GAAP: the chains are the
+  ;; usual ones, and so are the rules of the reclassified view
+  (with-redefs [company/company-cik (fn [t] t)
+                xbrl/get-facts-dataset
+                (fn [_ & _]
+                  (ds/->dataset
+                   [(fact "Revenues" "2024-01-01" "2024-12-31" 1000.0 "2025-04-01" :form "20-F" :unit "CNY")
+                    (fact "CostOfRevenue" "2024-01-01" "2024-12-31" 600.0 "2025-04-01" :form "20-F" :unit "CNY")
+                    (fact "DepreciationDepletionAndAmortization" "2024-01-01" "2024-12-31" 50.0
+                          "2025-04-01" :form "20-F" :unit "CNY")
+                    (fact "Revenues" "2024-01-01" "2024-12-31" 990.0 "2026-04-01" :form "20-F" :unit "CNY")]))]
+    (let [rows (ds/rows (fin/income-statement "X" :industry :standard :view :reclassified)
+                        {:nil-missing? true})
+          m (line-values rows "2024-12-31" "CNY")]
+      (is (= 1000.0 (m "Revenue")) "first reported by the 20-F of the year")
+      (is (= 550.0 (m "Cost of Revenue (Reclassified)"))))))
+
+(deftest ifrs-chains-test
+  (testing "concepts-for gives the IFRS chains by taxonomy"
+    (let [{:keys [chains meta]} (fin/concepts-for :income :taxonomy "ifrs-full")]
+      (is (= fin/ifrs-income-statement-concepts chains))
+      (is (= "ifrs-full" (:taxonomy meta))))
+    (is (= fin/ifrs-balance-sheet-concepts (:chains (fin/concepts-for :balance :taxonomy "ifrs-full"))))
+    (is (= fin/ifrs-cash-flow-concepts (:chains (fin/concepts-for :cash-flow :taxonomy "ifrs-full"))))
+    (is (= fin/ifrs-bank-income-concepts
+           (:chains (fin/concepts-for :income :industry :bank :taxonomy "ifrs-full"))))
+    (is (= fin/ifrs-income-statement-concepts
+           (:chains (fin/concepts-for :income :industry :reit :taxonomy "ifrs-full")))
+        "an industry without IFRS chains falls back to the standard ones")
+    (is (thrown? clojure.lang.ExceptionInfo (fin/concepts-for :income :taxonomy "uk-gaap"))))
+  (testing "a concept stands in one chain of a statement only"
+    (doseq [chains [fin/ifrs-income-statement-concepts fin/ifrs-balance-sheet-concepts
+                    fin/ifrs-cash-flow-concepts fin/ifrs-bank-income-concepts]]
+      (is (apply distinct? (mapcat rest chains)))))
+  (testing "merged chains keep the labels of the first set in order and add the others' concepts"
+    (let [merge-chains #'edgar.financials/merge-chains]
+      (is (= [["Revenue" "Revenue" "Revenues"] ["Finance Income" "FinanceIncome"]
+              ["Net Income" "ProfitLoss" "NetIncomeLoss"] ["R&D Expense" "ResearchAndDevelopmentExpense"]]
+             (merge-chains [["Revenue" "Revenue"] ["Finance Income" "FinanceIncome"]
+                            ["Net Income" "ProfitLoss"]]
+                           [["Revenue" "Revenues"] ["Net Income" "NetIncomeLoss" "ProfitLoss"]
+                            ["R&D Expense" "ResearchAndDevelopmentExpense"]])))))
+  (testing "an IFRS bank gets the bank lines"
+    (with-redefs [company/company-cik (fn [t] t)
+                  company/company-metadata (fn [_] {:sic "6029"})
+                  xbrl/get-facts-dataset
+                  (fn [_ & _]
+                    (ds/->dataset
+                     [(ifrs "RevenueFromInterest" "2024-01-01" "2024-12-31" 900.0 "2025-03-01"
+                            :form "40-F" :unit "CAD")
+                      (ifrs "InterestRevenueExpense" "2024-01-01" "2024-12-31" 300.0 "2025-03-01"
+                            :form "40-F" :unit "CAD")
+                      (ifrs "ProfitLoss" "2024-01-01" "2024-12-31" 160.0 "2025-03-01"
+                            :form "40-F" :unit "CAD")]))]
+      (is (= {"Interest Income" 900.0 "Net Interest Income" 300.0 "Net Income" 160.0}
+             (line-values (ds/rows (fin/income-statement "X") {:nil-missing? true})
+                          "2024-12-31" "CAD"))))))

@@ -694,10 +694,18 @@
    cost and operating income, since some filers use the usual tag for a part of
    their revenue; it is missing if no tag can be right. This does not apply to
    :as-reported and to chains of your own.
+   Foreign filers (Forms 20-F, 40-F and 6-K) get the same statements, in the
+   currency they report in (:unit). Those that report under IFRS are read
+   through chains of the IFRS taxonomy with the same labels, see
+   (e/concepts-for :income :taxonomy \"ifrs-full\"); a company with years
+   under both standards (Toyota) gets one statement over all of them.
    Options:
      :form     - \"10-K\" (default) or \"10-Q\", each with the facts of its
                  amendments (10-K/A, 10-Q/A) and of its transition reports
-                 (10-KT, 10-QT, filed after a change of the fiscal year end)
+                 (10-KT, 10-QT, filed after a change of the fiscal year end).
+                 For a foreign filer \"10-K\" reads the annual report on Form
+                 20-F or 40-F and \"10-Q\" the interim reports on Form 6-K;
+                 \"20-F\", \"40-F\" and \"6-K\" ask for the same
      :shape    - :long (default) or :wide
      :view     - :normalized (default) | :as-reported | :standardized
                  | :reclassified
@@ -715,7 +723,8 @@
      :industry - :standard | :bank | :insurance | :reit. Auto-detected from the
                  company's SIC code when omitted (banks/insurers/REITs get
                  industry-specific concept chains). The :reclassified rules only
-                 apply on :standard chains; for other industries
+                 apply on :standard chains of companies that report under
+                 US GAAP; for other industries and for IFRS filers
                  :view :reclassified equals :standardized with first-reported
                  10-K values
      :concepts - override the fallback chains with your own
@@ -741,7 +750,8 @@
 (defn balance
   "Return balance sheet as a long-format tech.ml.dataset.
    Options:
-     :form  - \"10-K\" (default) or \"10-Q\"
+     :form  - \"10-K\" (default) or \"10-Q\"; for a foreign filer these read
+              Form 20-F or 40-F and Form 6-K (see e/income)
      :shape - :long (default) or :wide
      :view  - :normalized (default) | :as-reported | :standardized
               | :reclassified
@@ -774,7 +784,8 @@
 (defn cashflow
   "Return cash flow statement as a long-format tech.ml.dataset.
    Options:
-     :form  - \"10-K\" (default) or \"10-Q\"
+     :form  - \"10-K\" (default) or \"10-Q\"; for a foreign filer these read
+              Form 20-F or 40-F and Form 6-K (see e/income)
      :shape - :long (default) or :wide
      :view  - :normalized (default) | :as-reported | :standardized
               | :reclassified
@@ -801,7 +812,8 @@
   "Return all three financial statements for a company.
    Returns {:income ds :balance ds :cashflow ds}
    Options:
-     :form     - \"10-K\" (default) or \"10-Q\"
+     :form     - \"10-K\" (default) or \"10-Q\"; for a foreign filer these
+                 read Form 20-F or 40-F and Form 6-K (see e/income)
      :shape    - :long (default) or :wide
      :view     - :normalized (default) | :as-reported | :standardized
                  | :reclassified (income + balance sheet reclassification;
@@ -834,7 +846,8 @@
    income plus depreciation and amortization. ROE, ROA and Asset Turnover
    divide by the average of the balances at the start and the end of the
    twelve months, so they start in the second year. A ratio is left out when one of its parts
-   is missing or its denominator is zero or negative.
+   is missing or its denominator is zero or negative. Foreign filers (Forms
+   20-F and 40-F, US GAAP or IFRS) get the same ratios.
    Options:
      :form     - \"10-K\" (default): one period per fiscal year; \"10-Q\": one
                  per quarter, income and cash flows summed over the last
@@ -899,10 +912,14 @@
    statement: :income | :balance | :cash-flow
    Options:
      :industry - :standard (default) | :bank | :insurance | :reit (income only)
-   Example: (e/concepts-for :income :industry :bank)"
-  [statement & {:keys [industry] :or {industry :standard} :as opts}]
+     :taxonomy - \"us-gaap\" (default) or \"ifrs-full\": the chains for
+                 companies that report under IFRS (income chains for
+                 :standard and :bank)
+   Example: (e/concepts-for :income :industry :bank)
+            (e/concepts-for :balance :taxonomy \"ifrs-full\")"
+  [statement & {:keys [industry taxonomy] :or {industry :standard taxonomy "us-gaap"} :as opts}]
   (schema/validate! schema/ConceptsForArgs (or opts {}))
-  (financials/concepts-for statement :industry industry))
+  (financials/concepts-for statement :industry industry :taxonomy taxonomy))
 
 (defn reclass-rules
   "Return the reclassification ruleset used by :view :reclassified for a
@@ -955,7 +972,9 @@
    Options:
      :concept - string or collection of strings (default all concepts)
      :form    - \"10-K\" (default) or \"10-Q\"; the facts of its amendments
-                (10-K/A) and transition reports (10-KT) are included
+                (10-K/A) and transition reports (10-KT) are included, and for
+                a foreign filer those of Form 20-F or 40-F (\"10-K\") and of
+                Form 6-K (\"10-Q\")
      :start-date, :end-date - \"YYYY-MM-DD\" strings; only periods that end
                 on or after :start-date and on or before :end-date
      :as-of   - \"YYYY-MM-DD\" string; point-in-time filter — excludes filings submitted

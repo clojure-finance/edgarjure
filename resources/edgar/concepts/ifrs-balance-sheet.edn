@@ -1,0 +1,76 @@
+{:statement :balance-sheet
+ :industry :standard
+ :taxonomy "ifrs-full"
+ :version "2026-12-30"
+ :notes "Balance sheet chains for filers that report under IFRS (instant observations). The labels are those of the us-gaap chains wherever the line is the same. IFRS 16 knows one kind of lease for a lessee, so the lease liabilities have labels of their own, \"Lease Liability (Current)\" and \"Lease Liability (Non-Current)\", which the debt rules of the reclassified view add like the lease lines of us-gaap filers. \"Total Borrowings\" (Borrowings, current and non-current together) and \"Lease Liabilities\" have no us-gaap chain. Chosen from the tags of 114 IFRS filers drawn from the annual reports of 2025 and 2026."
+ :line-items
+ [{:label "Total Assets"
+   :concepts ["Assets"]}
+  {:label "Current Assets"
+   :concepts ["CurrentAssets"]}
+  {:label "Cash and Equivalents"
+   :concepts ["CashAndCashEquivalents"]}
+  {:label "Short-Term Investments"
+   :concepts ["CurrentInvestments"
+              "ShorttermDepositsNotClassifiedAsCashEquivalents"]}
+  {:label "Accounts Receivable"
+   :concepts ["CurrentTradeReceivables"
+              "TradeAndOtherCurrentReceivables"
+              "TradeReceivables"]}
+  {:label "Contract Assets (Current)"
+   :concepts ["CurrentContractAssets"]}
+  {:label "Income Taxes Receivable"
+   :concepts ["CurrentTaxAssetsCurrent"]}
+  {:label "Inventory"
+   :concepts ["Inventories"]}
+  {:label "Non-Current Assets"
+   :concepts ["NoncurrentAssets"]}
+  {:label "PP&E Net"
+   :concepts ["PropertyPlantAndEquipment"]}
+  {:label "Right-of-Use Assets"
+   :concepts ["RightofuseAssets"]}
+  {:label "Goodwill"
+   :concepts ["Goodwill"]}
+  {:label "Intangibles"
+   :concepts ["IntangibleAssetsOtherThanGoodwill"]}
+  {:label "Total Liabilities"
+   :concepts ["Liabilities"]}
+  {:label "Current Liabilities"
+   :concepts ["CurrentLiabilities"]}
+  {:label "Accounts Payable"
+   :concepts ["TradeAndOtherCurrentPayablesToTradeSuppliers"
+              "TradeAndOtherCurrentPayables"]}
+  {:label "Current Debt"
+   :concepts ["CurrentBorrowingsAndCurrentPortionOfNoncurrentBorrowings"]}
+  {:label "Current Portion of Long-Term Debt"
+   :concepts ["CurrentPortionOfLongtermBorrowings"]}
+  {:label "Short-Term Borrowings"
+   :concepts ["ShorttermBorrowings"]}
+  {:label "Lease Liability (Current)"
+   :concepts ["CurrentLeaseLiabilities"]}
+  {:label "Income Taxes Payable"
+   :concepts ["CurrentTaxLiabilitiesCurrent"]}
+  {:label "Long-Term Debt"
+   :concepts ["LongtermBorrowings"]}
+  {:label "Lease Liability (Non-Current)"
+   :concepts ["NoncurrentLeaseLiabilities"]}
+  {:label "Total Borrowings"
+   :concepts ["Borrowings"]}
+  {:label "Lease Liabilities"
+   :concepts ["LeaseLiabilities"]}
+  {:label "Non-Current Liabilities"
+   :concepts ["NoncurrentLiabilities"]}
+  {:label "Stockholders Equity"
+   :concepts ["EquityAttributableToOwnersOfParent"]}
+  {:label "Retained Earnings"
+   :concepts ["RetainedEarnings"]}
+  {:label "AOCI"
+   :concepts ["AccumulatedOtherComprehensiveIncome"]}
+  {:label "Common Stock"
+   :concepts ["IssuedCapital"]}
+  {:label "Noncontrolling Interest"
+   :concepts ["NoncontrollingInterests"]}
+  {:label "Total Equity"
+   :concepts ["Equity"]}
+  {:label "Total Liabilities and Equity"
+   :concepts ["EquityAndLiabilities"]}]}

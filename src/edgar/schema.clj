@@ -249,7 +249,9 @@
 
 (def ConceptsForArgs
   [:map {:closed true}
-   [:industry {:optional true} [:maybe IndustryKw]]])
+   [:industry {:optional true} [:maybe IndustryKw]]
+   [:taxonomy {:optional true}
+    [:enum {:error/message "must be \"us-gaap\" or \"ifrs-full\""} "us-gaap" "ifrs-full"]]])
 
 (def UnmappedConceptsArgs
   [:map {:closed true}

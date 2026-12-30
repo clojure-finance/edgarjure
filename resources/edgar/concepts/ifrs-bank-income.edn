@@ -1,0 +1,41 @@
+{:statement :income-statement
+ :industry :bank
+ :taxonomy "ifrs-full"
+ :version "2026-12-30"
+ :notes "Income statement chains for banks that report under IFRS (SIC 6000-6199, 6712). The labels are those of the us-gaap bank chains wherever the line is the same; \"Fee and Commission Income\", \"Fee and Commission Expense\", \"Net Fee and Commission Income\" and \"Trading Income\" have no us-gaap chain. IFRS has no tag for all income other than interest, nor for all expenses other than interest, and banks tag their loan loss charge in several ways, so \"Noninterest Income\", \"Noninterest Expense\" and \"Provision for Credit Losses\" have no IFRS concepts. Chosen from the tags of 31 banks that file Form 20-F or 40-F. Coverage is partial."
+ :line-items
+ [{:label "Interest Income"
+   :concepts ["RevenueFromInterest"
+              "InterestRevenueCalculatedUsingEffectiveInterestMethod"]}
+  {:label "Interest Expense"
+   :concepts ["InterestExpense"]}
+  {:label "Net Interest Income"
+   :concepts ["InterestRevenueExpense"]}
+  {:label "Fee and Commission Income"
+   :concepts ["FeeAndCommissionIncome"]}
+  {:label "Fee and Commission Expense"
+   :concepts ["FeeAndCommissionExpense"]}
+  {:label "Net Fee and Commission Income"
+   :concepts ["FeeAndCommissionIncomeExpense"]}
+  {:label "Trading Income"
+   :concepts ["TradingIncomeExpense"]}
+  {:label "Total Revenue"
+   :concepts ["Revenue"]}
+  {:label "Compensation Expense"
+   :concepts ["EmployeeBenefitsExpense"]}
+  {:label "Pre-Tax Income"
+   :concepts ["ProfitLossBeforeTax"]}
+  {:label "Income Tax Expense"
+   :concepts ["IncomeTaxExpenseContinuingOperations"]}
+  {:label "Net Income"
+   :concepts ["ProfitLossAttributableToOwnersOfParent"
+              "ProfitLoss"]}
+  {:label "EPS Basic"
+   :concepts ["BasicEarningsLossPerShare"
+              "BasicAndDilutedEarningsLossPerShare"]}
+  {:label "EPS Diluted"
+   :concepts ["DilutedEarningsLossPerShare"]}
+  {:label "Shares Basic"
+   :concepts ["WeightedAverageShares"]}
+  {:label "Shares Diluted"
+   :concepts ["AdjustedWeightedAverageShares"]}]}

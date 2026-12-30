@@ -1,0 +1,55 @@
+{:statement :income-statement
+ :industry :standard
+ :taxonomy "ifrs-full"
+ :version "2026-12-30"
+ :notes "Concept fallback chains for filers that report under IFRS (most file Form 20-F or 40-F). The labels are those of the us-gaap chains wherever the line is the same, so the identities and the output read alike for both standards; \"Finance Income\", \"Net Finance Income (Cost)\", \"Share of Profit of Associates\" and \"Depreciation and Amortization Expense\" have no us-gaap chain. IFRS has no line called interest expense on the statement itself: FinanceCosts, the fallback of \"Interest Expense\", also holds other costs of financing (exchange losses on debt, the unwinding of discounts). OperatingExpense is in no chain: of 241 fiscal years with that tag, revenue and an operating profit it is all operating costs in 88, those below gross profit in 65 and neither in 88. Chosen from the tags of 114 IFRS filers drawn from the annual reports of 2025 and 2026."
+ :line-items
+ [{:label "Revenue"
+   :concepts ["Revenue"
+              "RevenueFromContractsWithCustomers"]}
+  {:label "Cost of Revenue"
+   :concepts ["CostOfSales"]}
+  {:label "Gross Profit"
+   :concepts ["GrossProfit"]}
+  {:label "R&D Expense"
+   :concepts ["ResearchAndDevelopmentExpense"]}
+  {:label "SG&A Expense"
+   :concepts ["SellingGeneralAndAdministrativeExpense"]}
+  {:label "Selling and Marketing Expense"
+   :concepts ["SalesAndMarketingExpense"
+              "SellingExpense"
+              "DistributionCosts"]}
+  {:label "General and Administrative Expense"
+   :concepts ["GeneralAndAdministrativeExpense"
+              "AdministrativeExpense"]}
+  {:label "Depreciation and Amortization Expense"
+   :concepts ["DepreciationAndAmortisationExpense"]}
+  {:label "Other Operating Income (Expense), Net"
+   :concepts ["OtherOperatingIncomeExpense"]}
+  {:label "Operating Income"
+   :concepts ["ProfitLossFromOperatingActivities"]}
+  {:label "Finance Income"
+   :concepts ["FinanceIncome"]}
+  {:label "Interest Expense"
+   :concepts ["InterestExpense"
+              "FinanceCosts"]}
+  {:label "Net Finance Income (Cost)"
+   :concepts ["FinanceIncomeCost"]}
+  {:label "Share of Profit of Associates"
+   :concepts ["ShareOfProfitLossOfAssociatesAndJointVenturesAccountedForUsingEquityMethod"]}
+  {:label "Pre-Tax Income"
+   :concepts ["ProfitLossBeforeTax"]}
+  {:label "Income Tax Expense"
+   :concepts ["IncomeTaxExpenseContinuingOperations"]}
+  {:label "Net Income"
+   :concepts ["ProfitLossAttributableToOwnersOfParent"
+              "ProfitLoss"]}
+  {:label "EPS Basic"
+   :concepts ["BasicEarningsLossPerShare"
+              "BasicAndDilutedEarningsLossPerShare"]}
+  {:label "EPS Diluted"
+   :concepts ["DilutedEarningsLossPerShare"]}
+  {:label "Shares Basic"
+   :concepts ["WeightedAverageShares"]}
+  {:label "Shares Diluted"
+   :concepts ["AdjustedWeightedAverageShares"]}]}

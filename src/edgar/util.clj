@@ -63,31 +63,56 @@
   [as-of row]
   (not (pos? (compare (str (:filed row)) (str as-of)))))
 
-(def ^:private transition-forms
-  "The reports on a transition period, after a change of the fiscal year
-   end, by the form they stand in for."
-  {"10-KT" "10-K" "10-QT" "10-Q"})
+(def ^:private form-families
+  "Forms whose facts count as those of another form: the report on a
+   transition period, after a change of the fiscal year end (10-KT, 10-QT),
+   and the reports of foreign filers, whose annual report is on Form 20-F or
+   40-F and whose interim reports are on Form 6-K."
+  {"10-KT" "10-K" "20-F" "10-K" "40-F" "10-K"
+   "10-QT" "10-Q" "6-K" "10-Q"})
+
+(defn report-form
+  "The form a statement is built for: \"10-K\" for the annual forms of
+   foreign filers (\"20-F\", \"40-F\"), \"10-Q\" for their interim form
+   (\"6-K\"), any other form as it is. So \"20-F\" asks for annual statements
+   like \"10-K\" does, and both read the facts of either form."
+  [form]
+  (if (#{"20-F" "40-F" "6-K"} form) (form-families form) form))
+
+(defn- without-amendment-mark [fact-form]
+  (let [fact (str fact-form)]
+    (cond-> fact (str/ends-with? fact "/A") (subs 0 (- (count fact) 2)))))
 
 (defn annual-report?
   "True for the form of a fact from an annual report itself, not from an
-   amendment: \"10-K\" or \"10-KT\"."
+   amendment: \"10-K\", \"10-KT\", or \"20-F\" and \"40-F\" of a foreign
+   filer."
   [fact-form]
-  (= "10-K" (get transition-forms fact-form fact-form)))
+  (= "10-K" (get form-families fact-form fact-form)))
+
+(defn annual-amendment?
+  "True for the form of a fact from an amendment of an annual report:
+   \"10-K/A\", \"10-KT/A\", \"20-F/A\", \"40-F/A\"."
+  [fact-form]
+  (let [fact (str fact-form)]
+    (and (str/ends-with? fact "/A")
+         (annual-report? (without-amendment-mark fact)))))
 
 (defn form-or-amendment?
-  "True when a fact's form is the requested one, its amendment or its
-   transition report: \"10-K\" takes \"10-K/A\" too, since a restatement often
-   comes in an amendment, months before the next 10-K repeats it, and
-   \"10-KT\" (with \"10-KT/A\"), the annual report of a company that changes
-   the end of its fiscal year; \"10-Q\" takes \"10-QT\" in the same way. A
-   narrower form takes less: \"10-KT\" itself and its amendment, \"10-K/A\"
-   only itself."
+  "True when a fact's form is the requested one, its amendment or a form that
+   stands in for it: \"10-K\" takes \"10-K/A\" too, since a restatement often
+   comes in an amendment, months before the next 10-K repeats it, \"10-KT\"
+   (with \"10-KT/A\"), the annual report of a company that changes the end of
+   its fiscal year, and \"20-F\" and \"40-F\" (with their amendments), the
+   annual reports of foreign filers; \"10-Q\" takes \"10-QT\" and the
+   foreign filers' \"6-K\" in the same way. A narrower form takes less:
+   \"10-KT\" or \"20-F\" itself and its amendment, \"10-K/A\" only itself."
   [form fact-form]
   (let [fact (str fact-form)
-        bare (cond-> fact (str/ends-with? fact "/A") (subs 0 (- (count fact) 2)))]
+        bare (without-amendment-mark fact)]
     (or (= form fact)
         (= form bare)
-        (= form (transition-forms bare)))))
+        (= form (form-families bare)))))
 
 (defn preferred-observation?
   "True when observation a should replace b as the value of a wide cell:

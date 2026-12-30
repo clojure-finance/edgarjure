@@ -57,7 +57,8 @@ double-count; only post-ASC-842 operating leases still need adding. The
    :target "Current Debt (Reclassified)"
    :formula [:+ "Current Debt" [:opt "Finance Lease Liability (Current)"]
              [:opt "Capital Lease Obligation (Current)"]
-             [:opt "Operating Lease Liability (Current)"]]
+             [:opt "Operating Lease Liability (Current)"]
+             [:opt "Lease Liability (Current)"]]
    :notes "Current debt with the current lease liabilities. us-gaap:DebtCurrent
 excludes finance and capital leases, so the lease tags are added when present -
 BOTH kinds, since transition-era filers (AMZN 2016-2018) carry capital-lease
@@ -72,7 +73,8 @@ by :current-debt-lease-included above)."}
              [:opt "Convertible Debt (Current)"]
              [:opt "Finance Lease Liability (Current)"]
              [:opt "Capital Lease Obligation (Current)"]
-             [:opt "Operating Lease Liability (Current)"]]
+             [:opt "Operating Lease Liability (Current)"]
+             [:opt "Lease Liability (Current)"]]
    :guards [[:absent "Current Debt"]]
    :notes "No current debt line of the usual tags: notes payable, the current
 part of convertible debt and the current lease liabilities. A company without
@@ -84,7 +86,8 @@ may hold the notes already."}
    :target "Long-Term Debt (Reclassified)"
    :formula [:+ "Long-Term Debt" [:opt "Finance Lease Liability (Non-Current)"]
              [:opt "Capital Lease Obligation (Non-Current)"]
-             [:opt "Operating Lease Liability (Non-Current)"]]
+             [:opt "Operating Lease Liability (Non-Current)"]
+             [:opt "Lease Liability (Non-Current)"]]
    :guards [[:concept-not-in "Long-Term Debt"
              #{"LongTermDebt" "LongTermDebtAndCapitalLeaseObligations"}]]
    :notes "Long-term debt with the noncurrent lease liabilities, net of
@@ -130,7 +133,8 @@ percent too high: a current portion under another tag."}
              [:opt "Loans Payable (Non-Current)"]
              [:opt "Finance Lease Liability (Non-Current)"]
              [:opt "Capital Lease Obligation (Non-Current)"]
-             [:opt "Operating Lease Liability (Non-Current)"]]
+             [:opt "Operating Lease Liability (Non-Current)"]
+             [:opt "Lease Liability (Non-Current)"]]
    :guards [[:absent "Long-Term Debt"]]
    :notes "No long-term debt line of any of the usual tags: the sum of the kinds
 of long-term debt the filer tags one by one (convertible debt, the long-term

@@ -4,6 +4,19 @@ All notable changes to edgarjure are documented here.
 
 ## [Unreleased]
 
+### Added
+- Financial statements and ratios for foreign filers. `e/income`, `e/balance`, `e/cashflow`, `e/financials` and `e/ratios` now work for companies that file their annual report on Form 20-F or 40-F: `(e/income "TSM")`, `(e/balance "SAP")`, `(e/ratios "NVO")`. Until now they returned nothing for them. Of 1,231 companies that filed a 20-F or 40-F between October 2025 and September 2026, 260 were drawn at random to build this: 139 report under US GAAP, 114 under IFRS (some of them after years under US GAAP), and 7 tag no statements.
+  - `:form "10-K"`, the default, also reads the facts of Forms 20-F and 40-F, and `:form "10-Q"` those of Form 6-K; `"20-F"`, `"40-F"` and `"6-K"` ask for the same. `e/panel` reads them too, so a panel can hold domestic and foreign companies.
+  - Companies that report under IFRS are read through new chains of the IFRS taxonomy (`ifrs-full`), with the labels of the US GAAP chains wherever the line is the same: `resources/edgar/concepts/ifrs-income-statement.edn`, `ifrs-balance-sheet.edn`, `ifrs-cash-flow.edn` and, for banks, `ifrs-bank-income.edn`; `(e/concepts-for :income :taxonomy "ifrs-full")` shows them, and `edgar.financials` has them as `ifrs-income-statement-concepts` and so on. The tags were chosen by how many of the 114 IFRS filers use them. In their 883 fiscal years with a balance sheet, under `:view :standardized`, total assets, total liabilities and both equity lines have a value in all, cash in 99%, net income in 96%, operating cash flow in 94%, pre-tax income in 93%, capital expenditure in 86%, revenue in 75% and operating income in 71% (many of these companies have no revenue yet, and IFRS does not require an operating profit line). `e/ratios` gives ratios for all 114. Total assets equal total liabilities and equity in 850 of 853 years, and gross profit is revenue less cost of revenue in 377 of 421.
+  - New line items that only IFRS has: `"Finance Income"`, `"Net Finance Income (Cost)"`, `"Share of Profit of Associates"`, `"Depreciation and Amortization Expense"`, `"Right-of-Use Assets"`, `"Lease Liability (Current)"`, `"Lease Liability (Non-Current)"`, `"Lease Liabilities"`, `"Total Borrowings"`, `"Lease Payments"`, and for banks `"Fee and Commission Income"`, `"Fee and Commission Expense"`, `"Net Fee and Commission Income"` and `"Trading Income"`.
+  - A company with years under both standards (Toyota: US GAAP until fiscal 2020, IFRS since) gets one statement over all its years; for a year reported under both, the figures of its current standard win.
+  - `:view :reclassified`: the debt lines of the balance sheet include the lease liabilities of IFRS 16. The rules for the income statement are not applied to a company whose current standard is IFRS; the view is then `:standardized` with the first-reported values of each annual report, as it is for banks.
+  - Not there: single quarters and trailing twelve months for companies that report half-years; IFRS chains for insurers and REITs, which get the standard lines; a total of income other than interest for IFRS banks.
+- `e/concepts-for` takes `:taxonomy "ifrs-full"`.
+
+### Changed
+- `:shape :wide` of a statement: when a line item is reported in two units, the unit with the most values in the statement keeps the plain column name and only the other one is named `"<line item> (<unit>)"`. Before, both columns carried their unit. Foreign filers often add a translation of the latest year into US dollars, which would have renamed every column of their statements.
+
 ## [0.5.16] — 2026-12-29
 
 ### Fixed

@@ -1,0 +1,47 @@
+{:statement :cash-flow
+ :industry :standard
+ :taxonomy "ifrs-full"
+ :version "2026-12-30"
+ :notes "Cash flow chains for filers that report under IFRS (duration observations). The labels are those of the us-gaap chains wherever the line is the same. \"Lease Payments\" has no us-gaap chain: under IFRS 16 the repayment of lease liabilities is a financing cash flow, so the operating cash flow of an IFRS filer is before rent, unlike that of a us-gaap filer with operating leases. IFRS lets a filer show interest and dividends paid under operating or financing activities. The last two concepts of \"D&A\" include impairment losses and the second one of \"Capex\" purchases of intangible assets: some filers show only that line. Chosen from the tags of 114 IFRS filers drawn from the annual reports of 2025 and 2026."
+ :line-items
+ [{:label "Operating Cash Flow"
+   :concepts ["CashFlowsFromUsedInOperatingActivities"]}
+  {:label "D&A"
+   :concepts ["AdjustmentsForDepreciationAndAmortisationExpense"
+              "DepreciationAndAmortisationExpense"
+              "AdjustmentsForDepreciationAndAmortisationExpenseAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss"
+              "DepreciationAmortisationAndImpairmentLossReversalOfImpairmentLossRecognisedInProfitOrLoss"]}
+  {:label "Depreciation"
+   :concepts ["AdjustmentsForDepreciationExpense"
+              "DepreciationExpense"]}
+  {:label "Amortization of Intangibles"
+   :concepts ["AdjustmentsForAmortisationExpense"
+              "AmortisationExpense"]}
+  {:label "Investing Cash Flow"
+   :concepts ["CashFlowsFromUsedInInvestingActivities"]}
+  {:label "Capex"
+   :concepts ["PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities"
+              "PurchaseOfPropertyPlantAndEquipmentIntangibleAssetsOtherThanGoodwillInvestmentPropertyAndOtherNoncurrentAssets"]}
+  {:label "Acquisitions"
+   :concepts ["CashFlowsUsedInObtainingControlOfSubsidiariesOrOtherBusinessesClassifiedAsInvestingActivities"]}
+  {:label "Financing Cash Flow"
+   :concepts ["CashFlowsFromUsedInFinancingActivities"]}
+  {:label "Share Buybacks"
+   :concepts ["PaymentsToAcquireOrRedeemEntitysShares"]}
+  {:label "Dividends Paid"
+   :concepts ["DividendsPaidClassifiedAsFinancingActivities"
+              "DividendsPaid"]}
+  {:label "LT Debt Issued"
+   :concepts ["ProceedsFromBorrowingsClassifiedAsFinancingActivities"
+              "ProceedsFromNoncurrentBorrowings"]}
+  {:label "LT Debt Repaid"
+   :concepts ["RepaymentsOfBorrowingsClassifiedAsFinancingActivities"
+              "RepaymentsOfNoncurrentBorrowings"]}
+  {:label "Lease Payments"
+   :concepts ["PaymentsOfLeaseLiabilitiesClassifiedAsFinancingActivities"]}
+  {:label "Stock Issued"
+   :concepts ["ProceedsFromIssuingShares"
+              "ProceedsFromIssueOfOrdinaryShares"]}
+  {:label "Net Change in Cash"
+   :concepts ["IncreaseDecreaseInCashAndCashEquivalents"
+              "IncreaseDecreaseInCashAndCashEquivalentsBeforeEffectOfExchangeRateChanges"]}]}

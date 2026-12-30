@@ -39,6 +39,25 @@
    income-statement auto-routes on the company's SIC code. Pass :industry
    :standard to force generic chains.
 
+   Foreign filers: a company that files its annual report on Form 20-F or 40-F
+   and interim reports on Form 6-K gets the same statements. :form \"10-K\"
+   reads the facts of Forms 20-F and 40-F too, :form \"10-Q\" those of Form
+   6-K, and \"20-F\", \"40-F\" and \"6-K\" ask for the same. About half of these
+   companies report under US GAAP and are read through the usual chains. The
+   others report under IFRS (taxonomy ifrs-full), and for a company with IFRS
+   facts the chains of that taxonomy (the ifrs-* files under
+   resources/edgar/concepts/) are merged with the us-gaap ones label by
+   label, the concepts of the standard of its latest filing first: a filer
+   that changed its standard gets one statement over all its years, and for a
+   year reported under both the figures of the current standard win. Insurers
+   and REITs have no IFRS income chains of their own. The rules of
+   :view :reclassified for the income statement are not applied to a company
+   whose current standard is IFRS; those for the balance sheet are, and add
+   the lease liabilities of IFRS 16 to the debt. Values are in the currency
+   the company reports in (:unit); a translation into US dollars that many
+   add for the latest year is a row of its own, in :shape :wide a column
+   \"<line-item> (USD)\".
+
    Duration vs instant:
      Income statement + cash flow -> duration observations (row has :start date)
      Balance sheet               -> instant observations  (row has no :start date)
@@ -150,9 +169,45 @@
    Source: resources/edgar/concepts/reit-income.edn"
   (load-concept-file "edgar/concepts/reit-income.edn"))
 
+(def ifrs-income-statement-concept-map
+  "Income statement concept map for filers that report under IFRS.
+   Source: resources/edgar/concepts/ifrs-income-statement.edn"
+  (load-concept-file "edgar/concepts/ifrs-income-statement.edn"))
+
+(def ifrs-balance-sheet-concept-map
+  "Balance sheet concept map for filers that report under IFRS.
+   Source: resources/edgar/concepts/ifrs-balance-sheet.edn"
+  (load-concept-file "edgar/concepts/ifrs-balance-sheet.edn"))
+
+(def ifrs-cash-flow-concept-map
+  "Cash flow concept map for filers that report under IFRS.
+   Source: resources/edgar/concepts/ifrs-cash-flow.edn"
+  (load-concept-file "edgar/concepts/ifrs-cash-flow.edn"))
+
+(def ifrs-bank-income-concept-map
+  "Income statement concept map for banks that report under IFRS.
+   Source: resources/edgar/concepts/ifrs-bank-income.edn"
+  (load-concept-file "edgar/concepts/ifrs-bank-income.edn"))
+
 (def income-statement-concepts
   "Income statement fallback chains: [[label concept1 concept2 ...] ...]"
   (chains-from-map income-statement-concept-map))
+
+(def ifrs-income-statement-concepts
+  "Income statement fallback chains of the IFRS taxonomy (ifrs-full)."
+  (chains-from-map ifrs-income-statement-concept-map))
+
+(def ifrs-balance-sheet-concepts
+  "Balance sheet fallback chains of the IFRS taxonomy (ifrs-full)."
+  (chains-from-map ifrs-balance-sheet-concept-map))
+
+(def ifrs-cash-flow-concepts
+  "Cash flow fallback chains of the IFRS taxonomy (ifrs-full)."
+  (chains-from-map ifrs-cash-flow-concept-map))
+
+(def ifrs-bank-income-concepts
+  "Bank income statement fallback chains of the IFRS taxonomy (ifrs-full)."
+  (chains-from-map ifrs-bank-income-concept-map))
 
 (def balance-sheet-concepts
   "Balance sheet fallback chains: [[label concept1 concept2 ...] ...]"
@@ -211,12 +266,56 @@
    [:balance :standard] balance-sheet-concept-map
    [:cash-flow :standard] cash-flow-concept-map})
 
+(def ^:private ifrs-concept-maps
+  "The IFRS counterpart of statement-concept-maps. Insurers and REITs have no
+   income chains of their own under IFRS and use the standard ones."
+  {[:income :standard] ifrs-income-statement-concept-map
+   [:income :bank] ifrs-bank-income-concept-map
+   [:balance :standard] ifrs-balance-sheet-concept-map
+   [:cash-flow :standard] ifrs-cash-flow-concept-map})
+
 (def ^:private statement-chains
   (update-vals statement-concept-maps chains-from-map))
 
-(defn- income-chains-for-industry [industry]
-  (get statement-chains [:income industry]
-       (statement-chains [:income :standard])))
+(def ^:private ifrs-chains
+  (update-vals ifrs-concept-maps chains-from-map))
+
+(defn- chains-key
+  "The key of table (statement-concept-maps or ifrs-concept-maps) for a
+   statement and industry: only the income statement has chains per industry,
+   and an industry without chains of its own falls back to :standard."
+  [table statement industry]
+  (let [k (if (= :income statement) [:income industry] [statement :standard])]
+    (if (contains? table k) k [statement :standard])))
+
+(defn- merge-chains
+  "One set of chains from two: every label of first-chains, in their order,
+   with the concepts of both under it (those of first-chains first), then the
+   labels that only second-chains have."
+  [first-chains second-chains]
+  (let [more (into {} (map (juxt first rest)) second-chains)
+        labels (set (map first first-chains))]
+    (into (mapv (fn [[label & concepts]]
+                  (into [label] (distinct (concat concepts (more label)))))
+                first-chains)
+          (remove #(labels (first %)) second-chains))))
+
+(def ^:private chains-for-standards
+  "The chains of a statement for an industry and the accounting standards of
+   the company's filings (accounting-standards: the taxonomy of the latest
+   filing first). A company with us-gaap facts alone gets the us-gaap chains
+   as they are. One with IFRS facts gets both sets merged by label, since a
+   filer that changed its standard has years under each (Toyota reported under
+   US GAAP until fiscal 2020), and the concepts of its current standard come
+   first, so its restated figures win for the years reported under both."
+  (memoize
+   (fn [statement industry standards]
+     (let [us-gaap (statement-chains (chains-key statement-concept-maps statement industry))
+           ifrs (ifrs-chains (chains-key ifrs-concept-maps statement industry))]
+       (cond
+         (= ["us-gaap"] standards) us-gaap
+         (= "us-gaap" (first standards)) (merge-chains us-gaap ifrs)
+         :else (merge-chains ifrs us-gaap))))))
 
 (defn concepts-for
   "Return the active concept chains for a statement, for inspection/extension.
@@ -224,16 +323,24 @@
    Options:
      :industry - :standard (default) | :bank | :insurance | :reit (income only;
                  an unknown industry falls back to :standard)
+     :taxonomy - \"us-gaap\" (default) or \"ifrs-full\", the chains for filers
+                 that report under IFRS (income chains for :standard and
+                 :bank; other industries fall back to :standard)
    Returns {:chains [[label c1 c2 ...] ...] :meta <EDN map metadata>}"
-  [statement & {:keys [industry] :or {industry :standard}}]
-  (let [k (if (= :income statement) [:income industry] [statement :standard])
-        k (if (contains? statement-concept-maps k) k [statement :standard])]
-    (when-not (contains? statement-concept-maps k)
-      (throw (ex-info (str "Unknown statement: " statement
-                           " (expected :income :balance :cash-flow)")
-                      {:statement statement})))
-    {:chains (statement-chains k)
-     :meta (dissoc (statement-concept-maps k) :line-items)}))
+  [statement & {:keys [industry taxonomy] :or {industry :standard taxonomy "us-gaap"}}]
+  (when-not (#{:income :balance :cash-flow} statement)
+    (throw (ex-info (str "Unknown statement: " statement
+                         " (expected :income :balance :cash-flow)")
+                    {:statement statement})))
+  (let [[maps chains] (case taxonomy
+                        "us-gaap" [statement-concept-maps statement-chains]
+                        "ifrs-full" [ifrs-concept-maps ifrs-chains]
+                        (throw (ex-info (str "Unknown taxonomy: " taxonomy
+                                             " (expected \"us-gaap\" or \"ifrs-full\")")
+                                        {:taxonomy taxonomy})))
+        k (chains-key maps statement industry)]
+    {:chains (chains k)
+     :meta (dissoc (maps k) :line-items)}))
 
 ;;; ---------------------------------------------------------------------------
 ;;; Unmapped concept logging
@@ -379,7 +486,7 @@
    segment reclassifications). An amendment is not that first report and is
    left out."
   [facts-ds]
-  (let [rows (remove #(#{"10-K/A" "10-KT/A"} (:form %)) (ds/rows facts-ds {:nil-missing? true}))
+  (let [rows (remove #(util/annual-amendment? (:form %)) (ds/rows facts-ds {:nil-missing? true}))
         {tenk true other false} (group-by #(util/annual-report? (:form %)) rows)
         firsts (->> tenk
                     (group-by (juxt :concept :unit :start :end))
@@ -452,15 +559,25 @@
 (def ^:private revenue-chains
   "The library's own chains whose tags are checked by plausible-revenue. A chain
    of the caller's (:concepts) is not: there the caller decides what revenue is."
-  (set (filter #(= "Revenue" (first %))
-               (concat income-statement-concepts reit-income-concepts))))
+  (set (for [industry [:standard :reit]
+             standards [["us-gaap"] ["us-gaap" "ifrs-full"] ["ifrs-full" "us-gaap"]]
+             chain (chains-for-standards :income industry standards)
+             :when (= "Revenue" (first chain))]
+         chain)))
 
 (def ^:private cost-of-revenue-concepts
-  ["CostOfRevenue" "CostOfGoodsAndServicesSold" "CostOfGoodsSold"])
+  "us-gaap tags, and CostOfSales of IFRS."
+  ["CostOfRevenue" "CostOfGoodsAndServicesSold" "CostOfGoodsSold" "CostOfSales"])
+
+(def ^:private operating-income-concepts
+  "The us-gaap tag and that of IFRS."
+  ["OperatingIncomeLoss" "ProfitLossFromOperatingActivities"])
 
 (def ^:private revenue-evidence-concepts
   "Facts of the income statement that a revenue value has to agree with."
-  (into #{"GrossProfit" "OperatingIncomeLoss"} cost-of-revenue-concepts))
+  (-> #{"GrossProfit"}
+      (into operating-income-concepts)
+      (into cost-of-revenue-concepts)))
 
 (def ^:private gross-of-tax-revenue
   "RevenueFromContractWithCustomerIncludingAssessedTax")
@@ -503,7 +620,7 @@
                      (reduce #(if (> (double (:val %2)) (double (:val %1))) %2 %1)))]
     (or (first (filter confirmed? candidates))
         (let [row (if (or (below-gross-profit? pick)
-                          (below? pick (fact "OperatingIncomeLoss"))
+                          (below? pick (some fact operating-income-concepts))
                           (below? pick (* 0.8 (double (:val largest)))))
                     largest
                     pick)]
@@ -1117,10 +1234,12 @@
    not row-level — are taken from whichever row has them. They appear as
    \"<line-item> (Q)\" and \"<line-item> (LTM)\" columns.
 
-   Rows never mix units: a line item reported in more than one :unit (e.g.
-   two currencies) gets one column per unit, labeled
-   \"<line-item> (<unit>)\"; a line item with a single unit keeps its plain
-   label.
+   Rows never mix units: a line item reported in more than one :unit gets one
+   column per unit. The one in the unit with the most values in the statement
+   keeps the plain label - the currency the company reports in - and the
+   others are labeled \"<line-item> (<unit>)\": a foreign filer often adds a
+   translation into US dollars for its latest year, which so lands in
+   \"Revenue (USD)\" beside \"Revenue\".
 
    Columns: :end first, then the line items in line-order (a seq of labels
    or concepts, e.g. chain order; items it does not name follow
@@ -1140,15 +1259,21 @@
                             (-> (reduce #(if (util/preferred-observation? %2 %1) %2 %1) grows)
                                 (assoc :val-q (some :val-q grows)
                                        :val-ltm (some :val-ltm grows))))))
-           multi-unit? (->> reps
-                            (group-by line-key)
-                            (into {} (map (fn [[li rs]]
-                                            [li (< 1 (count (distinct (map :unit rs))))]))))
+           ;; the units by how many values of the statement they have: the
+           ;; reporting currency before that of a convenience translation
+           unit-rank (->> (frequencies (map :unit reps))
+                          (sort-by (fn [[unit n]] [(- (long n)) (str unit)]))
+                          (map-indexed (fn [i [unit _]] [unit i]))
+                          (into {}))
+           main-unit (->> reps
+                          (group-by line-key)
+                          (into {} (map (fn [[li rs]]
+                                          [li (apply min-key unit-rank (map :unit rs))]))))
            col-name (fn [r]
                       (let [li (line-key r)]
-                        (if (multi-unit? li)
-                          (str li " (" (or (:unit r) "?") ")")
-                          li)))
+                        (if (= (:unit r) (main-unit li))
+                          li
+                          (str li " (" (or (:unit r) "?") ")"))))
            rank (into {} (map-indexed (fn [i li] [li i])) (distinct line-order))
            lines (->> reps
                       (map (juxt line-key col-name))
@@ -1187,9 +1312,33 @@
     :cash-flow cash-flow-identities))
 
 (def ^:private statement-specs
-  {:income {:duration-type :duration :default-chains income-statement-concepts}
-   :balance {:duration-type :instant :default-chains balance-sheet-concepts}
-   :cash-flow {:duration-type :duration :default-chains cash-flow-concepts}})
+  {:income {:duration-type :duration}
+   :balance {:duration-type :instant}
+   :cash-flow {:duration-type :duration}})
+
+(defn- accounting-standards
+  "The taxonomies of the company's financial statements, that of its latest
+   filing first: [\"us-gaap\"] for a company without IFRS facts (every
+   domestic filer and about half of the foreign ones), else [\"ifrs-full\"
+   \"us-gaap\"] or, for a company that went from IFRS to US GAAP, [\"us-gaap\"
+   \"ifrs-full\"]."
+  [facts-ds]
+  (if (zero? (ds/row-count facts-ds))
+    ["us-gaap"]
+    (let [taxonomies (ds/column facts-ds :taxonomy)
+          filed (ds/column facts-ds :filed)
+          latest (reduce (fn [m i]
+                           (let [t (nth taxonomies i)]
+                             (if (or (= "ifrs-full" t) (= "us-gaap" t))
+                               (let [f (str (nth filed i))]
+                                 (if (pos? (compare f (get m t ""))) (assoc m t f) m))
+                               m)))
+                         {}
+                         (range (ds/row-count facts-ds)))]
+      (cond
+        (not (latest "ifrs-full")) ["us-gaap"]
+        (pos? (compare (get latest "us-gaap" "") (latest "ifrs-full"))) ["us-gaap" "ifrs-full"]
+        :else ["ifrs-full" "us-gaap"]))))
 
 (defn- build-statement
   "Build one statement for a company. facts is the company's companyfacts
@@ -1197,24 +1346,26 @@
    for all three statements); nil fetches it here. A nil :view means
    :normalized, like an omitted one."
   [cik facts statement-key {:keys [form concepts shape as-of view industry]}]
-  (let [form (or form "10-K")
+  (let [form (util/report-form (or form "10-K"))
         view (or view :normalized)
-        {:keys [duration-type default-chains]} (statement-specs statement-key)
+        {:keys [duration-type]} (statement-specs statement-key)
         resolved-industry (when (and (= statement-key :income) (nil? concepts))
                             (or industry (detect-industry cik)))
+        facts (or facts (xbrl/get-facts-dataset cik :sort nil))
+        standards (accounting-standards facts)
         chains (or concepts
-                   (if (= statement-key :income)
-                     (income-chains-for-industry resolved-industry)
-                     default-chains))
-        ;; the income reclassification rules were fitted on :standard chains;
-        ;; bank/insurance/REIT chains lack most of their operand labels, so
-        ;; :view :reclassified on those industries equals :standardized rather
-        ;; than emitting reclassified items the rules cannot support
+                   (chains-for-standards statement-key (or resolved-industry :standard)
+                                         standards))
+        ;; the income reclassification rules were fitted on the :standard
+        ;; us-gaap chains; bank/insurance/REIT chains lack most of their
+        ;; operand labels, and the rules were never run on IFRS statements,
+        ;; so :view :reclassified on those equals :standardized rather than
+        ;; emitting reclassified items the rules cannot support
         reclass? (or (not= statement-key :income)
-                     (nil? resolved-industry)
-                     (= :standard resolved-industry))
+                     (and (or (nil? resolved-industry) (= :standard resolved-industry))
+                          (= "us-gaap" (first standards))))
         first-reported? (and (= view :reclassified) (= form "10-K"))
-        facts (cond-> (or facts (xbrl/get-facts-dataset cik :sort nil))
+        facts (cond-> facts
                 first-reported? first-reported-10k-facts)
         ;; only the statement's own chains: the rules' operands (aux-fn) are
         ;; looked up by concept and need every tag

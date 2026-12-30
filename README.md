@@ -14,7 +14,7 @@ Pull a company's income statement in two lines. Screen an XBRL line item across 
 
 ## What You Can Do
 
-**Pull financial statements** — income statement, balance sheet, and cash flow, with automatic line-item resolution across different XBRL tags, restatement deduplication, and long or wide output. Four views per statement: as-reported, normalized (default), standardized — imputes missing line items from arithmetic identities (Gross Profit, Free Cash Flow, …) with full provenance — and reclassified, which adds line items on one footing for all companies on the income statement and balance sheet (cost of revenue without D&A, SG&A with R&D, debt with lease liabilities). Banks, insurers, and REITs automatically get industry-specific line items. Override the mappings for non-standard filers. For 10-Q data, quarterly and trailing-twelve-month values are derived automatically from YTD figures.
+**Pull financial statements** — income statement, balance sheet, and cash flow, with automatic line-item resolution across different XBRL tags, restatement deduplication, and long or wide output. Four views per statement: as-reported, normalized (default), standardized — imputes missing line items from arithmetic identities (Gross Profit, Free Cash Flow, …) with full provenance — and reclassified, which adds line items on one footing for all companies on the income statement and balance sheet (cost of revenue without D&A, SG&A with R&D, debt with lease liabilities). Banks, insurers, and REITs automatically get industry-specific line items. Override the mappings for non-standard filers. For 10-Q data, quarterly and trailing-twelve-month values are derived automatically from YTD figures. Foreign companies that file Form 20-F or 40-F (TSMC, SAP, Toyota, Alibaba) get the same statements, whether they report under US GAAP or IFRS.
 
 **Compute financial ratios** — margins, returns on equity and assets, liquidity, leverage and interest coverage per fiscal year, from the values each year's 10-K first reported, or per quarter over the last twelve months, with the numerator and denominator of every ratio beside it.
 
@@ -392,7 +392,7 @@ Income statement, balance sheet, and cash flow — with automatic line-item reso
 (e/cashflow "AAPL" :form "10-Q")        ; single-quarter + trailing 12 months
 ```
 
-A 10-K also carries quarterly-footnote figures (e.g. fourth-quarter data sharing the fiscal-year end date). Long-format 10-K income and cash-flow output keeps those rows and tags every row with `:duration-months` (3/6/9/12) — select `(= 12 :duration-months)` for the annual figures. `:shape :wide` keeps only the annual windows. As in `e/pivot`, wide output never mixes units in one cell: a line item reported in several units (e.g. two currencies) gets one `"<line item> (<unit>)"` column per unit.
+A 10-K also carries quarterly-footnote figures (e.g. fourth-quarter data sharing the fiscal-year end date). Long-format 10-K income and cash-flow output keeps those rows and tags every row with `:duration-months` (3/6/9/12) — select `(= 12 :duration-months)` for the annual figures. `:shape :wide` keeps only the annual windows. Wide output never mixes units in one cell: a line item reported in two units gets a column for each. The unit with the most values in the statement, the currency the company reports in, keeps the plain name and the other is `"<line item> (<unit>)"`.
 
 ### Financial Ratios
 
@@ -512,6 +512,27 @@ Banks, insurers, and REITs use fundamentally different income statement line ite
 
 When the SIC code cannot be read, the call throws rather than fall back to the generic chains; an explicit `:industry` skips the lookup.
 
+### Foreign Filers and IFRS
+
+A foreign company files its annual report on Form 20-F (Canadian companies on Form 40-F) and interim reports on Form 6-K. The statement functions read these like a 10-K and a 10-Q, so nothing changes in the call:
+
+```clojure
+(e/income   "TSM" :shape :wide)    ; Taiwan Semiconductor, IFRS, in TWD
+(e/balance  "SAP")                 ; IFRS, in EUR
+(e/cashflow "BABA")                ; Alibaba: US GAAP on Form 20-F, in CNY
+(e/income   "RY")                  ; Royal Bank of Canada: Form 40-F, IFRS, bank lines
+(e/income   "TM")                  ; Toyota: US GAAP until fiscal 2020, IFRS since
+(e/ratios   "NVO" :shape :wide)
+(e/income   "SHEL" :form "10-Q")   ; interim figures from Form 6-K
+```
+
+- **Forms.** `:form "10-K"` (the default) also reads the facts of Forms 20-F and 40-F, `:form "10-Q"` those of Form 6-K; `"20-F"`, `"40-F"` and `"6-K"` ask for the same. `e/panel` does likewise, so one panel can hold domestic and foreign companies.
+- **IFRS.** About half of the foreign filers report under US GAAP and are read through the usual chains. The others report under IFRS, whose tags are different ones (`Revenue`, `ProfitLossFromOperatingActivities`, `EquityAttributableToOwnersOfParent`). They are mapped to the same line items, so `"Revenue"`, `"Operating Income"`, `"Total Assets"` or `"Free Cash Flow"` mean the same for both, and the identities of `:view :standardized` and `e/ratios` work unchanged. Look at the chains with `(e/concepts-for :income :taxonomy "ifrs-full")`. A few lines exist only under IFRS: `"Finance Income"`, `"Lease Liability (Current)"` and `"Lease Liability (Non-Current)"` (IFRS 16 has one kind of lease), `"Total Borrowings"`, `"Lease Payments"`.
+- **A change of standard.** A company with years under both standards gets one statement over all of them. For a year it reported under both, the figures of its current standard win.
+- **Currency.** Values are in the currency the company reports in; `:unit` says which. Many foreign filers add a translation into US dollars for the latest year: a row of its own, and in `:shape :wide` a column `"Revenue (USD)"` beside `"Revenue"`.
+- **Reclassified view.** The rules for the income statement are not applied to a company that reports under IFRS, as for banks: `:view :reclassified` is then `:standardized` with the first-reported values of each annual report. The rules for the balance sheet are applied, and the debt includes the lease liabilities of IFRS 16.
+- **Limits.** Few foreign filers tag the figures of their Form 6-K, and many report half-years, which give no single quarters and no trailing twelve months. Insurers and REITs under IFRS get the standard lines, banks a part of the bank lines (IFRS has no tag for all income other than interest). Per-share figures of an American depositary share are not converted from those of the ordinary share.
+
 ### Concept Chains, Coverage, and Benchmarking
 
 The library decides which XBRL tags map to "Revenue", "Net Income", etc. by looking up each label in a list of candidate tags (trying the most common one first, then falling back to alternatives). Chains live in EDN files under `resources/edgar/concepts/` and are exposed both as public vars and through an inspection API:
@@ -519,6 +540,7 @@ The library decides which XBRL tags map to "Revenue", "Net Income", etc. by look
 ```clojure
 edgar.financials/income-statement-concepts     ; standard chains as data
 (e/concepts-for :income :industry :bank)       ; active chains + file metadata
+(e/concepts-for :balance :taxonomy "ifrs-full") ; the chains for IFRS filers
 (e/income "AAPL" :concepts my-custom-chains)   ; per-call override
 
 ;; Coverage feedback loop: what did the chains miss?
